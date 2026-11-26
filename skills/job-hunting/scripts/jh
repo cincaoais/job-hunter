@@ -4,8 +4,20 @@
 # Tries python3, python, `py -3`, then `uv run`. A Windows Store alias that
 # exists but cannot start fails the version probe and is skipped.
 here=$(dirname "$0")
+case "${1:-}" in
+  ""|--help|-h)
+    echo "Usage: sh jh <script>.py [args]"
+    echo "Scripts:"
+    for f in "$here"/[!_]*.py; do echo "  $(basename "$f")"; done
+    echo "Each script takes --help."
+    [ -n "${1:-}" ] && exit 0
+    exit 2 ;;
+esac
 script="$1"
 shift
+# The plugin folder may be read-only or shared; keep bytecode out of it.
+PYTHONDONTWRITEBYTECODE=1
+export PYTHONDONTWRITEBYTECODE
 for py in python3 python "py -3"; do
   if $py -c "import sys; sys.exit(sys.version_info < (3, 10))" >/dev/null 2>&1; then
     exec $py "$here/$script" "$@"

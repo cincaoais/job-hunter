@@ -23,6 +23,8 @@ from _common import (  # noqa: E402
 
 NAME = "jobstreet"
 LAST_WARNINGS: list[str] = []
+# The match count the board reported for the last search(), from its first page; None when absent.
+LAST_TOTAL: int | None = None
 
 HOSTS = {"MY": "my.jobstreet.com", "SG": "sg.jobstreet.com"}
 SITE_KEYS = {"MY": "MY-Main", "SG": "SG-Main"}
@@ -53,6 +55,12 @@ def parse_salary(label: str) -> tuple[int | None, int | None]:
     The label may state any period ("RM 120,000 per year", "50 per hour");
     the returned pair is always monthly."""
     return to_monthly(*first_two_ints(label), label)
+
+
+def parse_total(raw: bytes | str) -> int | None:
+    """The number of postings the whole query matches (`totalCount`), not just this page."""
+    total = dict_at(loads_or_empty(raw)).get("totalCount")
+    return total if isinstance(total, int) and not isinstance(total, bool) else None
 
 
 def _country(country: str) -> str:
@@ -106,7 +114,9 @@ def parse_search(raw: bytes | str, *, country: str) -> list[dict]:
 def search(keywords: str, location: str, *, country: str, days: int | None = None,
            salary_min: int | None = None, pages: int = 1, fetch=None) -> list[dict]:
     """Search JobStreet; never raises on HTTP failure (see LAST_WARNINGS)."""
+    global LAST_TOTAL
     LAST_WARNINGS.clear()
+    LAST_TOTAL = None
     country = _country(country)
     fetch = fetch or default_fetch
     jobs: list[dict] = []
@@ -131,6 +141,8 @@ def search(keywords: str, location: str, *, country: str, days: int | None = Non
         if status != 200:
             LAST_WARNINGS.append(f"{NAME}: HTTP {status} at page {page}, stopped")
             break
+        if page == 1:
+            LAST_TOTAL = parse_total(body)
         page_jobs = parse_search(body, country=country)
         jobs.extend(page_jobs)
         if len(page_jobs) < PAGE_SIZE:

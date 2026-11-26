@@ -26,7 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import (  # noqa: E402
-    loads_or_empty, slugify, today as today_iso, use_utf8_output, workspace_dir, write_table,
+    NEIGHBOUR, OFF_ROLE, SENIORITY_LEVELS, RoleMatcher, loads_or_empty, slugify,
+    title_variants, today as today_iso, use_utf8_output, workspace_dir, write_table,
 )
 
 # Board priority: which board wins when the same posting shows up twice, and
@@ -34,6 +35,8 @@ from _common import (  # noqa: E402
 SOURCE_PRIORITY = ("jobstreet", "mcf", "linkedin")
 # Sources that only serve one market; everything else is tried for either.
 SOURCE_COUNTRIES = {"mcf": {"SG"}}
+# Sources whose search takes no place: they list the whole country whatever the location.
+SOURCES_WITHOUT_PLACE = {"mcf"}
 # Sources queried when neither the flags nor the profile name any.
 DEFAULT_SOURCES = ("jobstreet", "mcf", "linkedin")
 # Profile board names ("JobStreet MY") matched by substring.
@@ -41,6 +44,11 @@ BOARD_ALIASES = (
     ("jobstreet", "jobstreet"), ("linkedin", "linkedin"),
     ("mycareersfuture", "mcf"), ("mcf", "mcf"),
 )
+
+# Why a board the profile names has no results; the name is whatever the user wrote.
+NO_SCRIPT_SOURCE = "no script source (use web search or paste the posting)"
+# The knocked-out reason of a row whose title shares no distinctive word with any search keyword.
+OFF_ROLE_REASON = "off-role title"
 
 # The currency a floor with no stated currency is read in: the search market's.
 MARKET_CURRENCY = {"MY": "MYR", "SG": "SGD"}
@@ -54,6 +62,8 @@ _ANNUAL_RE = re.compile(r"per\s*(?:year|annum)|annually|annual|yearly|/\s*yr|\bp
 _MONTHLY_RE = re.compile(r"per\s*month|monthly|/\s*mo|\bp\.?\s?m\.?\b|a month")
 _CURRENCY_RE = re.compile(r"\b(?:(rm|myr|ringgit)|(s\$|sg\$|sgd))(?![a-z])")
 _WORD_RE = re.compile(r"[a-z0-9+#.]+")
+# A negator, then at most two plain words, right before a dealbreaker hit ("no 6-day work week").
+_NEGATION_RE = re.compile(r"\b(?:no|not|non|without|never)[\s-]+(?:[a-z0-9']+\s+){0,2}$")
 # Pure category nouns: a dealbreaker that ends in one names a field rather
 # than a phrase to find verbatim, so "gambling industry" must still catch
 # "gambling platform". Only one tail is ever dropped, and only these words —
@@ -63,6 +73,13 @@ _CATEGORY_TAILS = {
     "industry", "industries", "sector", "sectors", "company", "companies",
     "firm", "firms", "business", "businesses", "space", "field",
 }
+
+SENIORITY_GAP = 2
+_AMBIGUOUS_SENIORITY = {"mid", "lead", "staff", "head", "principal"}
+_SENIORITY_LEVEL = {word: level for level, (_, words) in enumerate(SENIORITY_LEVELS) for word in words}
+_SENIORITY_RE = re.compile(
+    r"\b(" + "|".join(re.escape(w) for w in sorted(_SENIORITY_LEVEL, key=len, reverse=True)) + r")s?\b",
+    re.I)
 
 # --- criteria ----------------------------------------------------------------
 
@@ -93,12 +110,14 @@ def _split(value: str) -> list[str]:
     return [p for p in parts if p]
 
 
+# The markets the boards cover, by country code.
+COUNTRY_NAMES = {"MY": "malaysia", "SG": "singapore"}
+
+
 def _country_of(value: str) -> str:
     """"Malaysia (KL); remote for Singapore firms" -> "MY" (first one named)."""
     text = (value or "").lower()
-    hits = [(text.find(name), code)
-            for name, code in (("singapore", "SG"), ("malaysia", "MY"))
-            if text.find(name) >= 0]
+    hits = [(text.find(name), code) for code, name in COUNTRY_NAMES.items() if text.find(name) >= 0]
     if hits:
         return min(hits)[1]
     letters = re.sub(r"[^a-z]", "", text)
@@ -149,10 +168,21 @@ def _boards(value: str) -> list[str]:
     return [name for name in SOURCE_PRIORITY if name in found]
 
 
+def _unsearched(value: str) -> list[str]:
+    """Profile board names that match no known source, as the user wrote them."""
+    out: list[str] = []
+    for token in _split(value):
+        low = token.lower()
+        if not any(needle in low for needle, _ in BOARD_ALIASES) and low not in (o.lower() for o in out):
+            out.append(token)
+    return out
+
+
 def _location_of(value: str) -> str:
     """"Kuala Lumpur, Malaysia" -> "Kuala Lumpur" (boards want the city/state)."""
-    loc = (value or "").strip()
-    for country in ("malaysia", "singapore"):
+    # Free text: a note in brackets, after a semicolon or a spaced dash is not the place.
+    loc = re.split(r"\(|;|\s[-–—]\s", value or "")[0].strip(" ,")
+    for country in COUNTRY_NAMES.values():
         if loc.lower().endswith("," + country) or loc.lower().endswith(", " + country):
             loc = loc.rsplit(",", 1)[0].strip()
     return loc
@@ -161,14 +191,23 @@ def _location_of(value: str) -> str:
 def read_criteria(profile_md: str) -> dict:
     """Search criteria from a profile.md body (§1 location/market, §2, §3)."""
     f = _fields(profile_md)
+    floor_line = f.get("search salary floor", "")
+    floor = _salary_floor(floor_line)
+    if floor is None:
+        floor_line = f.get("salary expectation", "")
+        floor = _salary_floor(floor_line)
     return {
-        "keywords": _split(f.get("search keywords / title variants", "")),
+        "keywords": title_variants(f.get("search keywords / title variants", "")),
+        "roles": _split(f.get("desired role(s)", "")),
         "location": _location_of(f.get("location", "")),
         "country": _country_of(f.get("job market / country i'm hunting in", "")) or "MY",
-        "salary_min": _salary_floor(f.get("salary expectation", "")),
-        "salary_currency": _salary_currency(f.get("salary expectation", "")),
+        "salary_min": floor,
+        "salary_currency": (_salary_currency(floor_line)
+                            or _salary_currency(f.get("salary expectation", ""))),
         "dealbreakers": _split(f.get("dealbreakers (must avoid)", "")),
+        "seniority": f.get("target seniority", ""),
         "boards": _boards(f.get("job boards to search", "")),
+        "unsearched": _unsearched(f.get("job boards to search", "")),
     }
 
 
@@ -220,6 +259,12 @@ def _dealbreaker_res(phrase: str) -> list[re.Pattern]:
     return out
 
 
+def _is_hit(pattern: re.Pattern, haystack: str) -> bool:
+    """True when `pattern` matches somewhere that is not negated ("no 6-day work week")."""
+    return any(not _NEGATION_RE.search(haystack[max(0, m.start() - 40):m.start()])
+               for m in pattern.finditer(haystack))
+
+
 def _floor_currency(criteria: dict) -> str:
     """The floor's currency: stated in the profile, else the search market's ("" if neither)."""
     stated = str(criteria.get("salary_currency") or "").upper()
@@ -241,16 +286,64 @@ def _is_floor_comparable(job: dict, criteria: dict) -> bool:
     return MARKET_CURRENCY.get(str(job.get("country") or "").upper()) == floor_currency
 
 
+def _stem(word: str) -> str:
+    return re.sub(r"(ing|s)$", "", word.lower())
+
+
+def _seniority_words(text: str, role: str | None = None) -> list[tuple[int, str]]:
+    """(level, word) for every seniority word in `text`.
+
+    With `role` given, an ambiguous word (lead, staff, head, principal, mid)
+    only counts when it stands directly beside a word of `role`.
+    """
+    text = text or ""
+    stems = {_stem(w) for w in re.findall(r"\w+", role or "")}
+    out = []
+    for m in _SENIORITY_RE.finditer(text):
+        word = m.group(1).lower()
+        if role is not None and word in _AMBIGUOUS_SENIORITY:
+            before = re.search(r"(\w+)\s+$", text[:m.start()])
+            after = re.match(r"\s+(\w+)", text[m.end():])
+            if not any(n and _stem(n.group(1)) in stems for n in (before, after)):
+                continue
+        out.append((_SENIORITY_LEVEL[word], word))
+    return out
+
+
+def _seniority_knockout(title: str, target: str, role: str = "") -> str | None:
+    """`seniority: <word>` when the title's nearest level is too far from the target's.
+
+    A target naming several levels ("mid moving to senior") spans them; a blank
+    or unrecognised target, or a title with no level word, never knocks out. A
+    level word in `role` (the user's own keywords or desired roles) is part of
+    the role they search for, so it is not a level signal ("product manager").
+    """
+    wanted = [level for level, _ in _seniority_words(target)]
+    named = {word for _, word in _seniority_words(role)}
+    found = [(level, word) for level, word in _seniority_words(title, role) if word not in named]
+    if not wanted or not found:
+        return None
+    low, high = min(wanted), max(wanted)
+    gap, word = min((max(low - level, level - high, 0), word) for level, word in found)
+    return f"seniority: {word}" if gap >= SENIORITY_GAP else None
+
+
 def knockout(job: dict, criteria: dict) -> str | None:
     """Why this posting is out, or None to keep it.
 
-    Dealbreakers are matched against title + company + teaser. The salary
-    floor only applies to pay in its own currency.
+    Dealbreakers are matched against title + company + teaser (a negated hit
+    such as "no 6-day work week" does not count), seniority against the title.
+    The salary floor only applies to pay in its own currency.
     """
     haystack = " ".join(str(job.get(k) or "") for k in ("title", "company", "teaser")).lower()
     for phrase in criteria.get("dealbreakers") or []:
-        if any(p.search(haystack) for p in _dealbreaker_res(str(phrase))):
+        if any(_is_hit(p, haystack) for p in _dealbreaker_res(str(phrase))):
             return f"dealbreaker: {phrase}"
+
+    role = " ".join(str(r) for r in (*(criteria.get("keywords") or ()), *(criteria.get("roles") or ())))
+    seniority = _seniority_knockout(str(job.get("title") or ""), str(criteria.get("seniority") or ""), role)
+    if seniority:
+        return seniority
 
     floor = criteria.get("salary_min")
     top = job.get("salary_max")
@@ -294,8 +387,12 @@ def rank(jobs: list[dict]) -> list[dict]:
 
 
 def _pair_key(job: dict) -> str:
+    """Company+title+city, or "" when there is no company: unnamed advertisers stay distinct."""
+    company = str(job.get("company") or "").strip()
+    if not company:
+        return ""
     city = (job.get("location") or "").split(",")[0].strip()
-    return slugify(f"{job.get('company') or ''} {job.get('title') or ''} {city}")
+    return slugify(f"{company} {job.get('title') or ''} {city}")
 
 
 def dedupe(jobs: list[dict], seen: dict, *, today: str | None = None,
@@ -344,7 +441,8 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
 
     A source that warns (HTTP error, rate limit) is not queried again for the
     remaining keywords, and one that raises is reported instead of crashing
-    the run.
+    the run. `stats[name]["totals"]` maps each keyword to the match count the
+    board reported for it (absent when the board did not report one).
     """
     country = str(criteria.get("country") or "").upper()
     keywords = [k for k in (criteria.get("keywords") or []) if str(k).strip()] or [""]
@@ -355,7 +453,7 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
     stats: dict[str, dict] = {}
     for name in sorted(sources, key=lambda n: (_priority({"source": n}), n)):
         module = sources[name]
-        stat = {"count": 0, "warnings": [], "skipped": ""}
+        stat = {"count": 0, "warnings": [], "skipped": "", "totals": {}}
         stats[name] = stat
         stat["skipped"] = _source_skip(name, country)
         if stat["skipped"]:
@@ -379,6 +477,9 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
             for warning in warnings:
                 if warning not in stat["warnings"]:
                     stat["warnings"].append(warning)
+            total = getattr(module, "LAST_TOTAL", None)
+            if isinstance(total, int):
+                stat["totals"][keyword] = total
             rows = [j for j in (found or []) if isinstance(j, dict)]
             stat["count"] += len(rows)
             jobs.extend(rows)
@@ -389,6 +490,12 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
                 break
             if warnings:
                 break
+    if jobs:
+        for name, stat in stats.items():
+            if not stat["skipped"] and not stat["count"] and not stat["warnings"]:
+                stat["warnings"].append(
+                    f'{name}: no rows for location "{criteria.get("location") or ""}", '
+                    "check profile section 1 Location")
     return jobs, stats
 
 
@@ -406,6 +513,13 @@ def _is_fresh(job: dict, days, today: str) -> bool:
     return posted >= cutoff
 
 
+# Public names for market_demand.py.
+gather = _gather
+is_fresh = _is_fresh
+posted_date = _posted_date
+location_of = _location_of
+
+
 def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
         all_: bool = False) -> dict:
     """Search every source and split the results into new / out.
@@ -415,12 +529,18 @@ def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
     """
     stamp = today or today_iso()
     raw, stats = _gather(criteria, sources)
+    for name in criteria.get("unsearched") or []:
+        stats.setdefault(name, {"count": 0, "warnings": [], "skipped": "", "totals": {},
+                                "not_searched": NO_SCRIPT_SOURCE})
     fresh = [j for j in raw if _is_fresh(j, criteria.get("days"), stamp)]
 
+    matcher = RoleMatcher(criteria.get("keywords") or [])
     knocked: list[tuple[dict, str]] = []
     kept: list[dict] = []
     for job in fresh:
         reason = knockout(job, criteria)
+        if reason is None and matcher.keywords and matcher.tier(str(job.get("title") or "")) == OFF_ROLE:
+            reason = OFF_ROLE_REASON
         if reason is None:
             kept.append(job)
         else:
@@ -432,14 +552,31 @@ def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
     # posting is never written to `seen` and is re-evaluated on the next run
     # once the profile's dealbreakers or salary floor change.
     survivors, updated = dedupe(kept, seen or {}, today=stamp, keep_seen=all_)
-    new = rank(survivors)
+    is_neighbour = [matcher.tier(str(j.get("title") or "")) == NEIGHBOUR for j in rank(survivors)]
+    new = sorted(rank(survivors), key=lambda j: matcher.tier(str(j.get("title") or "")) == NEIGHBOUR)
     return {
         "new": new,
-        "knocked_out": [[job, reason] for job, reason in knocked],
+        "neighbours": sum(is_neighbour),
+        "knocked_out": [[job, reason] for job, reason in _drop_repeats(knocked)],
         "sources": stats,
         "seen": updated,
         "seen_before": len(kept_ids & known),
     }
+
+
+def _drop_repeats(knocked: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
+    """The knocked-out rows once each: a posting several keywords or boards found is listed once."""
+    ids: set[str] = set()
+    pairs: set[str] = set()
+    out = []
+    for job, reason in knocked:
+        job_id, pair = str(job.get("id") or ""), _pair_key(job)
+        if (job_id and job_id in ids) or (pair and pair in pairs):
+            continue
+        ids.add(job_id)
+        pairs.add(pair)
+        out.append((job, reason))
+    return out
 
 
 # --- output ------------------------------------------------------------------
@@ -481,10 +618,13 @@ def _table(jobs: list[dict]) -> str:
 
 
 def _sources_line(sources: dict | None) -> str:
-    """"Sources: jobstreet 42 · mcf skipped: SG only"."""
+    """"Sources: jobstreet 42 · mcf skipped: SG only · Glassdoor not searched: …"."""
     parts = []
     for name in sorted(sources or {}, key=lambda n: (_priority({"source": n}), n)):
         stat = (sources or {}).get(name) or {}
+        if stat.get("not_searched"):
+            parts.append(f"{name} not searched: {stat['not_searched']}")
+            continue
         skipped = str(stat.get("skipped") or "")
         if skipped:
             parts.append(f"{name} skipped: {skipped}")
@@ -497,9 +637,22 @@ def _sources_line(sources: dict | None) -> str:
     return "Sources: " + (" · ".join(parts) if parts else "none")
 
 
+def _title_match_line(shown: int, total: int, neighbours: int, limit: int | None) -> str:
+    """Which table rows match the keywords whole, and what a --limit cut."""
+    parts = []
+    first_neighbour = total - neighbours + 1
+    if neighbours and first_neighbour <= shown:
+        rows = f"row {first_neighbour}" if first_neighbour == shown else f"rows {first_neighbour}-{shown}"
+        parts.append(f"{rows} share{'s' if first_neighbour == shown else ''} only part of a keyword with the title"
+                     if first_neighbour > 1 else "every row shares only part of a keyword with the title")
+    if limit and shown < total:
+        parts.append(f"showing the first {shown} of {total}, the rest stay unseen (--limit raises the cap)")
+    return ("Titles: " + "; ".join(parts) + ".") if parts else ""
+
+
 def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
-                    seen_before: int = 0) -> str:
-    """The shortlist: headline, ranked table, knockouts, sources."""
+                    seen_before: int = 0, neighbours: int = 0, limit: int | None = None) -> str:
+    """The shortlist: headline, ranked table, knockouts, sources. `limit` caps the table rows."""
     knocked = list(knocked or [])
     count = len(jobs)
     noun = "posting" if count == 1 else "postings"
@@ -507,7 +660,10 @@ def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
     tail = f"{len(knocked)} knocked out, {seen_before} seen before"
     out = [f"## {headline} ({tail})", ""]
     if jobs:
-        out += [_table(jobs), ""]
+        shown = jobs[:limit] if limit else jobs
+        out += [_table(shown), ""]
+        note = _title_match_line(len(shown), count, neighbours, limit)
+        out += [note, ""] if note else []
     if knocked:
         out += ["### Knocked out", ""]
         for job, reason in knocked:
@@ -552,6 +708,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="monthly salary floor, in the market's currency")
     p.add_argument("--sources", help=f"comma-separated: {','.join(SOURCE_PRIORITY)}")
     p.add_argument("--pages", type=int, default=1, help="pages per board (default 1)")
+    p.add_argument("--limit", type=int, help="show at most this many table rows (the JSON is not capped)")
     p.add_argument("--all", action="store_true", dest="all_",
                    help="include postings already in seen-jobs.json")
     p.add_argument("--no-seen", action="store_true", dest="no_seen",
@@ -565,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _criteria_from(args, profile_md: str) -> dict:
     criteria = read_criteria(profile_md)
     if args.keywords:
-        criteria["keywords"] = _split(args.keywords)
+        criteria["keywords"] = title_variants(args.keywords)
     if args.location:
         criteria["location"] = args.location.strip()
     if args.country:
@@ -582,6 +739,8 @@ def main(argv=None) -> int:
     use_utf8_output()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be at least 1")
 
     ws = workspace_dir()
     profile = ws / "profile.md"
@@ -610,16 +769,25 @@ def main(argv=None) -> int:
 
     result = run(criteria, sources=get_sources(names), seen=seen, all_=args.all_)
 
+    limit = None if args.as_json else args.limit
     if args.as_json:
         print(json.dumps({k: result[k] for k in ("new", "knocked_out", "sources")},
                          indent=2))
     else:
         print(render_markdown(result["new"], result["knocked_out"],
                               sources=result["sources"],
-                              seen_before=result["seen_before"]), end="")
+                              seen_before=result["seen_before"],
+                              neighbours=result["neighbours"], limit=limit), end="")
 
+    updated = result["seen"]
+    if limit and len(result["new"]) > limit:
+        # A row the cap hid is still new: only the rows shown are marked seen.
+        updated = dict(seen)
+        for job in result["new"][:limit]:
+            if job.get("id"):
+                updated.setdefault(str(job["id"]), today_iso())
     if not args.no_seen and ws.exists():
-        seen_path.write_text(json.dumps(result["seen"], indent=2, sort_keys=True) + "\n",
+        seen_path.write_text(json.dumps(updated, indent=2, sort_keys=True) + "\n",
                              encoding="utf-8")
     return 0
 

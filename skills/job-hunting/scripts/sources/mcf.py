@@ -20,6 +20,8 @@ from _common import (  # noqa: E402
 
 NAME = "mcf"
 LAST_WARNINGS: list[str] = []
+# The match count the board reported for the last search(), from its first page; None when absent.
+LAST_TOTAL: int | None = None
 
 API = "https://api.mycareersfuture.gov.sg/v2"
 SITE = "https://www.mycareersfuture.gov.sg"
@@ -48,6 +50,17 @@ def _salary_label(low: int | None, high: int | None) -> str:
     if low or high:
         return f"{CURRENCY} {(low or high):,} per month"
     return ""
+
+
+def _skills(row: dict) -> list[str]:
+    """The employer-tagged skill names on a search row, as strings."""
+    names = (dict_at(s).get("skill") for s in rows_of(row, "skills"))
+    return [str(n).strip() for n in names if n and str(n).strip()]
+
+
+def parse_total(raw: bytes | str) -> int | None:
+    """The number of postings the whole query matches (`total`), not just this page."""
+    return _int(dict_at(loads_or_empty(raw)).get("total"))
 
 
 def _location(row: dict) -> str:
@@ -116,6 +129,7 @@ def parse_search(raw: bytes | str, *, country: str) -> list[dict]:
             url=str(meta.get("jobDetailsUrl") or "") or f"{SITE}/job/{uuid}",
             teaser=_teaser(row),
             applicants=_int(meta.get("totalNumberJobApplication")),
+            skills=_skills(row),
         ))
     return jobs
 
@@ -124,7 +138,9 @@ def search(keywords: str, location: str, *, country: str, days: int | None = Non
            salary_min: int | None = None, pages: int = 1, fetch=None) -> list[dict]:
     """Search MyCareersFuture. `location`/`days` are not query parameters there,
     so they are ignored; never raises on HTTP failure (see LAST_WARNINGS)."""
+    global LAST_TOTAL
     LAST_WARNINGS.clear()
+    LAST_TOTAL = None
     country = _country(country)
     fetch = fetch or default_fetch
     payload = {"search": keywords, "sortBy": ["new_posting_date"]}
@@ -137,6 +153,8 @@ def search(keywords: str, location: str, *, country: str, days: int | None = Non
         if status != 200:
             LAST_WARNINGS.append(f"{NAME}: HTTP {status} at page {page}, stopped")
             break
+        if page == 0:
+            LAST_TOTAL = parse_total(body)
         page_jobs = parse_search(body, country=country)
         jobs.extend(page_jobs)
         if len(page_jobs) < PAGE_SIZE:

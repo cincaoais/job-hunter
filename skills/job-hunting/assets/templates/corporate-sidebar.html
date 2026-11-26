@@ -24,6 +24,7 @@
 html, body { margin: 0; padding: 0; background: #fff; }
 body {
   font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-variant-ligatures: none;
   font-size: var(--body);
   line-height: 1.45;
   color: var(--ink);
@@ -32,6 +33,9 @@ body {
 }
 h1, h2, h3, p, ul { margin: 0; }
 a { color: inherit; text-decoration: none; }
+.url { color: var(--muted); font-size: 0.88em; font-weight: 400; font-style: normal; }
+.bullets li, .line, .entry-title, .url { overflow-wrap: anywhere; }
+.nb { white-space: nowrap; }
 
 /* The tint is a fixed strip so it runs the full height of every page. */
 .tint { position: fixed; top: 0; bottom: 0; left: 0; width: 30%; background: var(--tint); }
@@ -66,9 +70,10 @@ h1 { font-size: var(--name); font-weight: 600; line-height: 1.15; }
 }
 .sidebar .section-title { font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.08em; }
 .contact { list-style: none; padding: 0; }
-.contact li { overflow-wrap: anywhere; }
+.contact li { overflow-wrap: break-word; font-size: 8.5pt; }
 .contact li + li { margin-top: 2pt; }
 
+.entry { break-inside: avoid; }
 .entry + .entry { margin-top: var(--gap); }
 .entry-head, .dated { display: flex; justify-content: space-between; align-items: baseline; gap: 10pt; }
 .entry-head { break-inside: avoid; break-after: avoid; }
@@ -83,7 +88,7 @@ h1 { font-size: var(--name); font-weight: 600; line-height: 1.15; }
 
 .sidebar .dated { display: block; }
 .sidebar .dated .dates { display: block; }
-.skill-group + .skill-group { margin-top: 4pt; }
+.skill-group + .skill-group, .line + .skills { margin-top: 4pt; }
 .skill-label { display: block; font-weight: 600; }
 .skill-colon { display: none; }
 .tags, .tags li { display: inline; padding: 0; list-style: none; }

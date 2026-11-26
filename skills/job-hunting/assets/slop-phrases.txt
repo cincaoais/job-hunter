@@ -1,4 +1,4 @@
-# Banned phrases for the anti-slop gate (resume-builder.md step 4.5).
+# Banned phrases for the anti-slop gate (resume-builder.md gate 3).
 # One phrase per line; blank lines and lines starting with "#" are ignored.
 # `ats_check.py <draft.md> --slop` matches case-insensitively on word
 # boundaries (curly quotes fold to straight ones; a hyphen also matches a
@@ -8,6 +8,9 @@
 
 # Cover-letter openers and closers
 I am writing to express my interest
+I am excited to apply
+I would welcome the opportunity
+I am writing to apply
 as a highly motivated
 I am confident that
 I'm confident that
@@ -68,3 +71,18 @@ utilised
 utilising
 furthermore
 moreover
+leveraged
+leveraging
+leverages
+results-oriented
+ever-evolving
+pivotal
+showcasing
+showcased
+in the realm of
+intricate
+transformative
+facilitated
+plays a crucial role
+commitment to excellence
+stands as a testament

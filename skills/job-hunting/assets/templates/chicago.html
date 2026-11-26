@@ -22,6 +22,7 @@
 html, body { margin: 0; padding: 0; background: #fff; }
 body {
   font-family: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", serif;
+  font-variant-ligatures: none;
   font-size: var(--body);
   line-height: 1.45;
   color: var(--ink);
@@ -30,6 +31,9 @@ body {
 }
 h1, h2, h3, p, ul { margin: 0; }
 a { color: inherit; text-decoration: none; }
+.url { color: var(--muted); font-size: 0.88em; font-weight: 400; font-style: normal; }
+.bullets li, .line, .entry-title, .url { overflow-wrap: anywhere; }
+.nb { white-space: nowrap; }
 
 header { position: relative; text-align: center; padding-bottom: var(--gap); }
 header:has(.photo) { padding-left: 24mm; padding-right: 24mm; }
@@ -40,15 +44,16 @@ h1 { font-size: var(--name); font-weight: 600; letter-spacing: 0.03em; line-heig
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  gap: 1pt 14pt;   /* spacing alone: a glyph would dangle at a wrapped line end */
   list-style: none;
   padding: 0;
   margin-top: 3pt;
   font-size: var(--small);
   color: var(--muted);
 }
-.contact li + li::before { content: "\00B7"; margin: 0 6pt; }
 .photo { position: absolute; top: 0; right: 0; width: 20mm; height: 25mm; object-fit: cover; }
 
+main { position: relative; }
 .section { margin-top: calc(var(--gap) * 2); }
 .section-title {
   font-size: var(--h2);
@@ -61,6 +66,7 @@ h1 { font-size: var(--name); font-weight: 600; letter-spacing: 0.03em; line-heig
   margin-bottom: var(--gap);
   break-after: avoid;
 }
+.entry { break-inside: avoid; }
 .entry + .entry { margin-top: var(--gap); }
 .entry-head, .dated { display: flex; justify-content: space-between; align-items: baseline; gap: 10pt; }
 .entry-head { break-inside: avoid; break-after: avoid; }

@@ -88,7 +88,7 @@ def test_frontmatter_round_trips_awkward_names(ws, capsys):
     code, out = run(capsys, "new", "--kind", "debrief", "--company", company, "--role", "Backend: Go",
                     "--round-type", "technical", "--date", "2026-10-02")
     path = pathlib.Path(out.split("created: ", 1)[1].strip())
-    assert code == 0 and path.parent.name == "kedai-ah-seng-caf-1-backend-go"
+    assert code == 0 and path.parent.name == "kedai-ah-seng-café-1-backend-go"
     assert (meta(path)["company"], meta(path)["role"]) == (company, "Backend: Go")
 
 

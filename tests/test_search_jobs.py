@@ -5,7 +5,9 @@ Nothing here touches the network: `run()` is handed stub modules whose
 """
 import json
 import pathlib
+import re
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,124 +62,286 @@ class StubSource:
         return [dict(j) for j in self._jobs]
 
 
-# --- read_criteria -----------------------------------------------------------
+# --- criteria read from the profile, observed through main() ---------------
 
-def test_read_criteria_reads_the_sample_profile():
-    c = search_jobs.read_criteria(SAMPLE_PROFILE)
-    assert c["keywords"] == [
-        "backend engineer", "software engineer (Go)", "senior backend engineer",
+PROFILE_LABELS = {
+    "keywords": "Search keywords / title variants", "country": "Job market / country I'm hunting in",
+    "location": "Location", "boards": "Job boards to search", "salary": "Salary expectation",
+    "floor": "Search salary floor", "dealbreakers": "Dealbreakers (must avoid)",
+    "seniority": "Target seniority", "roles": "Desired role(s)",
+}
+
+
+def profile(**fields):
+    """A profile.md body with just the named fields; keywords default to one phrase."""
+    fields = {"keywords": "backend engineer", **fields}
+    return "".join(f"- **{PROFILE_LABELS[k]}:** {v}\n" for k, v in fields.items() if v is not None)
+
+
+def search_with(workspace, monkeypatch, capsys, md=None, argv=(), jobs=()):
+    """Run main() with every board a StubSource; only the first board returns `jobs`."""
+    if md is not None:
+        (workspace / "profile.md").write_text(md, encoding="utf-8")
+    asked, stubs = [], {}
+
+    def fake_get_sources(names):
+        asked.extend(names)
+        stubs.update({name: StubSource(name, jobs if i == 0 else []) for i, name in enumerate(names)})
+        return stubs
+
+    monkeypatch.setattr(search_jobs, "get_sources", fake_get_sources)
+    code = search_jobs.main(list(argv))
+    return SimpleNamespace(code=code, out=capsys.readouterr().out, names=asked,
+                           stubs=stubs, board=stubs[asked[0]] if asked else None)
+
+
+def test_main_reads_the_sample_profile(workspace, monkeypatch, capsys):
+    jobs = [job(id="jobstreet:1"),
+            job(id="jobstreet:2", company="Royal Gambling Bhd", title="Go Engineer"),
+            job(id="jobstreet:3", company="Beta", teaser="Go services; 6-day work week")]
+    r = search_with(workspace, monkeypatch, capsys, jobs=jobs)
+    assert r.names == ["jobstreet", "linkedin"]
+    assert [c["keywords"] for c in r.board.calls] == [
+        "backend engineer", "software engineer", "senior backend engineer",
     ]
-    assert c["country"] == "MY"
-    assert c["salary_min"] == 9000
-    assert c["location"] == "Kuala Lumpur"
-    assert c["boards"] == ["jobstreet", "linkedin"]
-    assert "gambling industry" in c["dealbreakers"]
-    assert "6-day work week" in c["dealbreakers"]
+    assert r.board.calls[0]["country"] == "MY"
+    assert r.board.calls[0]["salary_min"] == 9000
+    assert r.board.calls[0]["location"] == "Kuala Lumpur"
+    assert "- Royal Gambling Bhd — Go Engineer: dealbreaker: gambling industry" in r.out
+    assert "- Beta — Backend Engineer: dealbreaker: 6-day work week" in r.out
 
 
-def test_read_criteria_on_the_unfilled_template_yields_defaults():
-    c = search_jobs.read_criteria(TEMPLATE_PROFILE)
-    assert c["keywords"] == []
-    assert c["dealbreakers"] == []
-    assert c["salary_min"] is None
-    assert c["boards"] == ["jobstreet", "mcf", "linkedin"]
+def test_main_on_the_unfilled_template_searches_with_defaults(workspace, monkeypatch, capsys):
+    r = search_with(workspace, monkeypatch, capsys, md=TEMPLATE_PROFILE, argv=["--keywords", "backend engineer"],
+                    jobs=[job(id="jobstreet:1", title="Senior Backend Engineer")])
+    assert r.names == ["jobstreet", "linkedin"]
+    assert r.board.calls[0]["country"] == "MY"
+    assert r.board.calls[0]["salary_min"] is None
+    assert r.out.startswith("## 1 new posting (0 knocked out, 0 seen before)")
 
 
-def test_read_criteria_country_and_board_variants():
-    md = "\n".join([
-        "- **Job market / country I'm hunting in:** Singapore",
-        "- **Location:** Singapore",
-        "- **Job boards to search:** MyCareersFuture, Glassdoor, Craigslist",
-        "- **Salary expectation:** up to 8 months bonus, SGD 7,500 / month",
-    ])
-    c = search_jobs.read_criteria(md)
-    assert c["country"] == "SG"
-    assert c["boards"] == ["mcf"]
-    assert c["salary_min"] == 7500
+COUNTRY_CASES = [
+    ("Singapore", "SG"),
+    # Today's behaviour: any other country is its first two letters. IN is India's code, not
+    # Indonesia's (ID); no board serves either, so the run warns. Open question for the owner.
+    ("Indonesia", "IN"),
+]
 
 
+@pytest.mark.parametrize("value,country", COUNTRY_CASES, ids=[c[0] for c in COUNTRY_CASES])
+def test_main_searches_in_the_profile_country(workspace, monkeypatch, capsys, value, country):
+    r = search_with(workspace, monkeypatch, capsys, md=profile(country=value))
+    assert r.board.calls[0]["country"] == country
+
+
+# Each row: the salary line, the search-floor line, the market, the floor the board is given.
+# A floor in the other market's currency stays local, so the board gets None.
 SALARY_CASES = [
-    ("monthly range", "RM 9,000–12,000 / month", 9000),
-    ("noise first", "up to 8 months bonus, SGD 7,500 / month", 7500),
-    ("k suffix", "RM9k/month", 9000),
-    ("annual", "RM 120,000 per year", 10000),
-    ("annual k", "SGD 96k p.a.", 8000),
-    ("annual plus monthly", "RM 120,000 per year (RM 10,000/month)", 10000),
-    ("decimal k", "RM 1.5k / month", 1500),
-    ("unset", "", None),
+    pytest.param("RM 9,000–12,000 / month", None, "Malaysia", 9000, id="monthly range"),
+    pytest.param("up to 8 months bonus, SGD 7,500 / month", None, "Singapore", 7500, id="noise first"),
+    pytest.param("RM9k/month", None, "Malaysia", 9000, id="k suffix"),
+    pytest.param("RM 120,000 per year", None, "Malaysia", 10000, id="annual"),
+    pytest.param("SGD 96k p.a.", None, "Singapore", 8000, id="annual k"),
+    pytest.param("RM 120,000 per year (RM 10,000/month)", None, "Malaysia", 10000,
+                 id="annual plus monthly"),
+    pytest.param("RM 1.5k / month", None, "Malaysia", 1500, id="decimal k"),
+    pytest.param("", None, "Malaysia", None, id="unset"),
+    pytest.param("RM 4,500 / month", "RM 3,000", "Malaysia", 3000, id="search floor wins"),
+    pytest.param("RM 4,500 / month", "", "Malaysia", 4500, id="blank search floor"),
+    pytest.param("RM9k/month", None, "Singapore", None, id="RM floor in SG stays local"),
+    pytest.param("MYR 9,000", None, "Singapore", None, id="MYR floor in SG stays local"),
+    pytest.param("S$8,000 / month", None, "Malaysia", None, id="S$ floor in MY stays local"),
+    pytest.param("S$8,000 / month", None, "Singapore", 8000, id="S$ floor in SG"),
+    pytest.param("9,000 per month, permanent", None, "Singapore", 9000, id="no currency: the market's"),
+]
+
+
+@pytest.mark.parametrize("salary,floor_line,market,board_floor", SALARY_CASES)
+def test_main_gives_the_board_the_monthly_salary_floor(
+        workspace, monkeypatch, capsys, salary, floor_line, market, board_floor):
+    r = search_with(workspace, monkeypatch, capsys,
+                    md=profile(country=market, salary=salary, floor=floor_line))
+    assert r.board.calls[0]["salary_min"] == board_floor
+
+
+LOCATION_CASES = [
+    ("note in brackets", "Kuala Lumpur, Malaysia (Klang Valley is fine)", "Kuala Lumpur"),
+    ("country only", "Kuala Lumpur, Malaysia", "Kuala Lumpur"),
+    ("state kept", "Petaling Jaya, Selangor, Malaysia", "Petaling Jaya, Selangor"),
+    ("after semicolon", "Penang; or remote", "Penang"),
+    ("after spaced dash", "Kuala Lumpur - hybrid", "Kuala Lumpur"),
 ]
 
 
 @pytest.mark.parametrize(
-    "value,floor", [c[1:] for c in SALARY_CASES], ids=[c[0] for c in SALARY_CASES]
+    "value,place", [c[1:] for c in LOCATION_CASES], ids=[c[0] for c in LOCATION_CASES]
 )
-def test_read_criteria_salary_floor(value, floor):
-    c = search_jobs.read_criteria(f"- **Salary expectation:** {value}")
-    assert c["salary_min"] == floor
+def test_main_searches_only_the_place_in_the_location(workspace, monkeypatch, capsys, value, place):
+    r = search_with(workspace, monkeypatch, capsys, md=profile(location=value))
+    assert r.board.calls[0]["location"] == place
 
 
-def test_salary_floor_prefers_the_monthly_figure_and_reads_decimal_k():
-    assert search_jobs._salary_floor("RM 120,000 per year (RM 10,000/month)") == 10000
-    assert search_jobs._salary_floor("RM 1.5k / month") == 1500
+def test_main_reads_target_seniority_and_desired_roles(workspace, monkeypatch, capsys):
+    jobs = [job(id="jobstreet:1", title="Product Manager"),
+            job(id="jobstreet:2", title="Senior Backend Engineer")]
+    r = search_with(workspace, monkeypatch, capsys, jobs=jobs, md=profile(
+        seniority="junior", roles="Product Manager; QA Analyst", keywords="product manager, backend engineer"))
+    assert r.out.startswith("## 1 new posting (1 knocked out")
+    assert "| Product Manager |" in r.out
+    assert "- Acme — Senior Backend Engineer: seniority: senior" in r.out
 
 
-def test_read_criteria_falls_back_to_first_two_letters():
-    c = search_jobs.read_criteria("- **Job market / country I'm hunting in:** Indonesia")
-    assert c["country"] == "IN"
+SOURCES_LINE_CASES = [
+    pytest.param(
+        {"jobstreet": [], "linkedin": [job(id="linkedin:1", source="linkedin")]},
+        'Sources: jobstreet 0 (no rows for location "Kuala Lumpur", '
+        'check profile section 1 Location) · linkedin 1',
+        id="a board with no rows warns when another has some"),
+    pytest.param(
+        {"jobstreet": [], "linkedin": []}, "Sources: jobstreet 0 · linkedin 0",
+        id="no warning when every board is empty"),
+]
+
+
+@pytest.mark.parametrize("rows,expected", SOURCES_LINE_CASES)
+def test_the_sources_line_of_the_markdown(rows, expected):
+    criteria = {"keywords": ["x"], "location": "Kuala Lumpur", "country": "MY"}
+    sources = {name: StubSource(name, jobs) for name, jobs in rows.items()}
+    out = search_jobs.run(criteria, sources=sources, seen={})
+    line = search_jobs.render_markdown(out["new"], out["knocked_out"], sources=out["sources"])
+    assert line.splitlines()[-1] == expected
 
 
 # --- knockout ----------------------------------------------------------------
 
-CRITERIA = {
+FLOOR_AND_DEALBREAKERS = {
     "salary_min": 9000,
     "dealbreakers": ["6-day work week", "fully onsite", "gambling industry"],
 }
-
+SIX_DAY_OR_GAMBLING = {"dealbreakers": ["6-day work week", "gambling industry"]}
 
 KNOCKOUT_CASES = [
-    ("clean", {}, None),
-    ("gambling company", {"company": "Royal Flush Gambling Sdn Bhd"},
+    ("clean", FLOOR_AND_DEALBREAKERS, {}, None),
+    ("gambling company", FLOOR_AND_DEALBREAKERS, {"company": "Royal Flush Gambling Sdn Bhd"},
      "dealbreaker: gambling industry"),
-    ("gambling teaser", {"teaser": "Go backend for our online gambling platform"},
-     "dealbreaker: gambling industry"),
-    ("multiword phrase", {"teaser": "Go services; 6-day work week, hybrid after probation"},
+    ("gambling teaser", FLOOR_AND_DEALBREAKERS,
+     {"teaser": "Go backend for our online gambling platform"}, "dealbreaker: gambling industry"),
+    ("multiword phrase", FLOOR_AND_DEALBREAKERS,
+     {"teaser": "Go services; 6-day work week, hybrid after probation"},
      "dealbreaker: 6-day work week"),
-    ("absent dealbreaker", {"teaser": "hybrid Python role"}, None),
-    ("below floor", {"salary_min": 4000, "salary_max": 6000}, "salary below floor"),
-    ("no salary", {"salary_min": None, "salary_max": None}, None),
+    ("absent dealbreaker", FLOOR_AND_DEALBREAKERS, {"teaser": "hybrid Python role"}, None),
+    ("below floor", FLOOR_AND_DEALBREAKERS, {"salary_min": 4000, "salary_max": 6000},
+     "salary below floor"),
+    ("no salary", FLOOR_AND_DEALBREAKERS, {"salary_min": None, "salary_max": None}, None),
+    ("no criteria never knocks out", {}, {"title": "Croupier", "company": "Gambling Bhd"}, None),
+    ("variant: commission-only kept", {"dealbreakers": ["commission-only roles"]},
+     {"teaser": "Base salary plus commission on closed deals"}, None),
+    ("variant: contract work kept", {"dealbreakers": ["contract work"]},
+     {"teaser": "Contract negotiation with vendors, permanent headcount"}, None),
+    ("variant: gambling category dropped", {"dealbreakers": ["gambling industry"]},
+     {"teaser": "Go backend for our online gambling platform"}, "dealbreaker: gambling industry"),
+    ("variant: full phrase dropped", {"dealbreakers": ["commission-only roles"]},
+     {"teaser": "This is a commission-only role, no base"}, "dealbreaker: commission-only roles"),
+    ("negated: no", SIX_DAY_OR_GAMBLING, {"teaser": "Go services; no 6-day work week, hybrid"}, None),
+    ("negated: not", SIX_DAY_OR_GAMBLING, {"teaser": "This is not a 6-day work week role"}, None),
+    ("negated: without", SIX_DAY_OR_GAMBLING,
+     {"teaser": "Competitive pay without any 6 day work week"}, None),
+    ("negated: non-", SIX_DAY_OR_GAMBLING, {"teaser": "A non-gambling company"}, None),
+    ("negated and real", SIX_DAY_OR_GAMBLING,
+     {"teaser": "no 6-day work week in KL; 6-day work week in Penang"},
+     "dealbreaker: 6-day work week"),
+    ("punctuation ends the negation", SIX_DAY_OR_GAMBLING,
+     {"teaser": "No agencies. 6-day work week"}, "dealbreaker: 6-day work week"),
+    ("an unrelated word containing no", SIX_DAY_OR_GAMBLING,
+     {"teaser": "Casino-free; 6-day work week"}, "dealbreaker: 6-day work week"),
 ]
 
 
 @pytest.mark.parametrize(
-    "fields,reason", [c[1:] for c in KNOCKOUT_CASES], ids=[c[0] for c in KNOCKOUT_CASES]
+    "criteria,fields,reason", [c[1:] for c in KNOCKOUT_CASES], ids=[c[0] for c in KNOCKOUT_CASES]
 )
-def test_knockout(fields, reason):
-    assert search_jobs.knockout(job(**fields), CRITERIA) == reason
+def test_knockout(criteria, fields, reason):
+    assert search_jobs.knockout(job(**fields), criteria) == reason
 
 
-VARIANT_CASES = [
-    ("commission-only kept", "commission-only roles",
-     "Base salary plus commission on closed deals", None),
-    ("contract work kept", "contract work",
-     "Contract negotiation with vendors, permanent headcount", None),
-    ("gambling category dropped", "gambling industry",
-     "Go backend for our online gambling platform", "dealbreaker: gambling industry"),
-    ("full phrase dropped", "commission-only roles",
-     "This is a commission-only role, no base", "dealbreaker: commission-only roles"),
+SENIORITY_CASES = [
+    ("junior sees junior", "junior", "Junior PHP Developer", None),
+    ("junior sees graduate", "junior", "Graduate Software Engineer", None),
+    ("junior sees intern", "junior", "Software Engineering Intern", None),
+    ("junior sees mid", "junior", "Mid-Level Backend Developer", None),
+    ("junior sees untitled", "junior", "Backend Developer", None),
+    *[(f"junior loses {word}", "junior", f"{word} Backend Engineer", f"seniority: {word.lower()}", {"keywords": ["backend engineer"]})
+      for word in ("Senior", "Lead", "Staff", "Principal", "Head", "Manager", "Director", "Architect")],
+    ("junior loses sr.", "junior", "Sr. Software Engineer", "seniority: sr"),
+    ("senior loses intern", "senior", "Software Engineering Intern", "seniority: intern"),
+    ("senior loses graduate", "senior", "Graduate Trainee Programme", "seniority: graduate"),
+    ("senior loses junior", "senior", "Junior Developer", "seniority: junior"),
+    ("senior keeps mid", "senior", "Mid-Level Developer", None),
+    ("senior keeps lead", "senior", "Lead Software Engineer", None),
+    ("mid to senior keeps junior", "mid moving to senior", "Junior Developer", None),
+    ("mid to senior loses intern", "mid moving to senior", "Intern", "seniority: intern"),
+    ("a range title is judged by its nearest level", "senior", "Junior to Mid Developer", None,
+     {"keywords": ["developer"]}),
+    ("blank target", "", "Senior Engineer", None),
+    ("unrecognised target", "wizard", "Senior Engineer", None),
+    ("a word inside another word", "junior", "Seniority Systems Engineer", None),
+    ("role keyword keeps Product Manager", "junior", "Product Manager", None, {"keywords": ["product manager"]}),
+    ("role keyword keeps Associate Product Manager", "junior", "Associate Product Manager", None,
+     {"keywords": ["product manager"]}),
+    ("role keyword still drops senior", "junior", "Senior Product Manager", "seniority: senior",
+     {"keywords": ["product manager"]}),
+    ("another level word still drops", "junior", "Engineering Manager", "seniority: manager",
+     {"keywords": ["software engineer"]}),
+    ("role keyword keeps Solutions Architect", "junior", "Solutions Architect", None,
+     {"keywords": ["solutions architect"]}),
+    ("a plural keyword names the role too", "junior", "Product Manager", None, {"keywords": ["product managers"]}),
+    *[(f"junior target, title {title!r}", "junior", title, reason, {"keywords": ["software engineer"]})
+      for title, reason in (
+          ("Customer Service Staff", None), ("Sales Lead Generation Executive", None), ("Head Chef", None),
+          ("Staff Software Engineer", "seniority: staff"), ("Lead Engineer", "seniority: lead"),
+          ("Software Engineering Lead", "seniority: lead"), ("Senior Software Engineer", "seniority: senior"))],
+    ("desired role names the role too", "junior", "Product Manager", None, {"roles": ["Product Manager"]}),
 ]
 
 
-@pytest.mark.parametrize(
-    "phrase,teaser,reason", [c[1:] for c in VARIANT_CASES],
-    ids=[c[0] for c in VARIANT_CASES],
-)
-def test_knockout_dealbreaker_variants(phrase, teaser, reason):
-    criteria = {"dealbreakers": [phrase]}
-    assert search_jobs.knockout(job(teaser=teaser), criteria) == reason
+@pytest.mark.parametrize("case", SENIORITY_CASES, ids=[c[0] for c in SENIORITY_CASES])
+def test_knockout_seniority(case):
+    _, target, title, reason, *extra = case
+    criteria = {"seniority": target, **(extra[0] if extra else {})}
+    assert search_jobs.knockout(job(title=title), criteria) == reason
 
 
-def test_knockout_without_criteria_never_knocks_out():
-    assert search_jobs.knockout(job(title="Croupier", company="Gambling Bhd"), {}) is None
+def test_run_lists_a_seniority_knockout_under_knocked_out():
+    stub = StubSource("fake", [job(id="fake:1", title="Junior Backend Engineer"),
+                               job(id="fake:2", title="Senior Backend Engineer", company="Beta")])
+    out = search_jobs.run({**BASE, "seniority": "junior"}, sources={"fake": stub}, seen={},
+                          today="2026-09-22")
+    assert [j["id"] for j in out["new"]] == ["fake:1"]
+    text = search_jobs.render_markdown(out["new"], out["knocked_out"], sources=out["sources"])
+    assert "### Knocked out" in text and "- Beta — Senior Backend Engineer: seniority: senior" in text
+
+
+def test_a_k_suffix_salary_label_is_not_below_the_floor():
+    from sources import jobstreet
+    low, high = jobstreet.parse_salary("$5k - $6k p.m.")
+    assert search_jobs.knockout(job(salary_min=low, salary_max=high), {"salary_min": 4000}) is None
+
+
+@pytest.mark.parametrize("value, market, names, unsearched", [
+    ("JobStreet MY, Glassdoor", "Malaysia", ["jobstreet"], ["Glassdoor"]),
+    ("Glassdoor", "Malaysia", ["jobstreet", "linkedin"], ["Glassdoor"]),
+    ("LinkedIn, mycareersfuture", "Singapore", ["mcf", "linkedin"], []),
+    ("MyCareersFuture, Glassdoor, Craigslist", "Singapore", ["mcf"], ["Glassdoor", "Craigslist"]),
+])
+def test_boards_the_script_cannot_search_are_named_on_the_sources_line(
+        workspace, monkeypatch, capsys, value, market, names, unsearched):
+    r = search_with(workspace, monkeypatch, capsys, md=profile(country=market, boards=value),
+                    jobs=[job(id=f"{names[0]}:1")])
+    assert r.names == names
+    line = r.out.splitlines()[-1]
+    note = "not searched: no script source (use web search or paste the posting)"
+    assert all(f"{name} {note}" in line for name in unsearched)
+    assert ("not searched" in line) == bool(unsearched)
 
 
 # --- dedupe ------------------------------------------------------------------
@@ -211,59 +375,59 @@ def test_dedupe_keep_seen_returns_repeats_for_the_all_flag():
     assert len(out) == 1
 
 
-def test_dedupe_collapses_the_same_posting_across_boards_by_priority():
-    jobs = [
-        job(id="linkedin:9", source="linkedin"),
-        job(id="jobstreet:9", source="jobstreet"),
-    ]
+DEDUPE_CASES = [
+    ("the same posting on two boards: the higher-priority board wins",
+     [job(id="linkedin:9", source="linkedin"), job(id="jobstreet:9", source="jobstreet")],
+     ["jobstreet:9"]),
+    ("different postings from the same company",
+     [job(id="fake:1"), job(id="fake:2", title="Data Engineer")], ["fake:1", "fake:2"]),
+    ("the same title in different cities",
+     [job(id="fake:1", location="Kuala Lumpur"), job(id="fake:2", location="Penang")],
+     ["fake:1", "fake:2"]),
+    ("the same title and city on two boards: the higher-priority board wins",
+     [job(id="linkedin:9", source="linkedin", location="Kuala Lumpur"),
+      job(id="jobstreet:9", source="jobstreet",
+          location="Kuala Lumpur, Federal Territory of Kuala Lumpur")],
+     ["jobstreet:9"]),
+    ("rows with no company that share title and city stay distinct",
+     [job(id="jobstreet:1", source="jobstreet", company=""),
+      job(id="jobstreet:2", source="jobstreet", company="")],
+     ["jobstreet:1", "jobstreet:2"]),
+    ("a blank-company row with the same id collapses",
+     [job(id="jobstreet:1", company=""), job(id="jobstreet:1", company="")], ["jobstreet:1"]),
+]
+
+
+@pytest.mark.parametrize(
+    "jobs,kept", [c[1:] for c in DEDUPE_CASES], ids=[c[0] for c in DEDUPE_CASES]
+)
+def test_dedupe_collapses_duplicates_and_keeps_distinct_postings(jobs, kept):
     out, _ = search_jobs.dedupe(jobs, {}, today="2026-09-22")
-    assert [j["source"] for j in out] == ["jobstreet"]
-
-
-def test_dedupe_keeps_different_postings_from_the_same_company():
-    jobs = [job(id="fake:1"), job(id="fake:2", title="Data Engineer")]
-    out, _ = search_jobs.dedupe(jobs, {}, today="2026-09-22")
-    assert len(out) == 2
-
-
-def test_dedupe_keeps_same_title_in_different_cities():
-    jobs = [
-        job(id="fake:1", location="Kuala Lumpur"),
-        job(id="fake:2", location="Penang"),
-    ]
-    out, _ = search_jobs.dedupe(jobs, {}, today="2026-09-22")
-    assert [j["id"] for j in out] == ["fake:1", "fake:2"]
-
-
-def test_dedupe_collapses_same_title_and_city_across_boards_by_priority():
-    jobs = [
-        job(id="linkedin:9", source="linkedin", location="Kuala Lumpur"),
-        job(id="jobstreet:9", source="jobstreet",
-            location="Kuala Lumpur, Federal Territory of Kuala Lumpur"),
-    ]
-    out, _ = search_jobs.dedupe(jobs, {}, today="2026-09-22")
-    assert [j["source"] for j in out] == ["jobstreet"]
+    assert [j["id"] for j in out] == kept
 
 
 # --- rank --------------------------------------------------------------------
 
-def test_rank_orders_by_freshness_then_salary_then_source():
-    jobs = [
-        job(id="a", posted="2026-09-10", salary_max=30000),
-        job(id="b", posted="", salary_max=99000),
-        job(id="c", posted="2026-09-20", salary_max=12000, source="linkedin"),
-        job(id="d", posted="2026-09-20", salary_max=12000, source="jobstreet"),
-        job(id="e", posted="2026-09-20", salary_max=20000, source="mcf"),
-    ]
-    assert [j["id"] for j in search_jobs.rank(jobs)] == ["e", "d", "c", "a", "b"]
+RANK_CASES = [
+    ("freshness, then salary, then source",
+     [job(id="a", posted="2026-09-10", salary_max=30000),
+      job(id="b", posted="", salary_max=99000),
+      job(id="c", posted="2026-09-20", salary_max=12000, source="linkedin"),
+      job(id="d", posted="2026-09-20", salary_max=12000, source="jobstreet"),
+      job(id="e", posted="2026-09-20", salary_max=20000, source="mcf")],
+     ["e", "d", "c", "a", "b"]),
+    ("unknown salary after a known one on the same day",
+     [job(id="a", posted="2026-09-20", salary_max=None),
+      job(id="b", posted="2026-09-20", salary_max=5000)],
+     ["b", "a"]),
+]
 
 
-def test_rank_puts_unknown_salary_after_a_known_one_on_the_same_day():
-    jobs = [
-        job(id="a", posted="2026-09-20", salary_max=None),
-        job(id="b", posted="2026-09-20", salary_max=5000),
-    ]
-    assert [j["id"] for j in search_jobs.rank(jobs)] == ["b", "a"]
+@pytest.mark.parametrize(
+    "jobs,order", [c[1:] for c in RANK_CASES], ids=[c[0] for c in RANK_CASES]
+)
+def test_rank(jobs, order):
+    assert [j["id"] for j in search_jobs.rank(jobs)] == order
 
 
 # --- run ---------------------------------------------------------------------
@@ -287,27 +451,27 @@ def test_run_splits_new_and_knocked():
         ("fake:2", "dealbreaker: gambling industry"),
     ]
     assert out["sources"]["fake"]["count"] == 2
-    assert out["seen"] == {"fake:1": "2026-09-22"}
     assert stub.calls[0]["keywords"] == "backend engineer"
     assert stub.calls[0]["country"] == "MY"
 
 
+def test_run_reports_each_keyword_s_board_total_per_source():
+    stub = StubSource("fake", [job(id="fake:1")])
+    stub.LAST_TOTAL = 1239
+    crit = {**BASE, "keywords": ["backend engineer", "php developer"]}
+    out = search_jobs.run(crit, sources={"fake": stub}, seen={}, today="2026-09-22")
+    assert out["sources"]["fake"]["totals"] == {"backend engineer": 1239, "php developer": 1239}
+    plain = search_jobs.run(BASE, sources={"fake": StubSource("fake", [])}, seen={}, today="2026-09-22")
+    assert plain["sources"]["fake"]["totals"] == {}
+
+
 def test_run_keeps_a_posting_without_any_must_have_words():
     stub = StubSource("fake", [
-        job(id="fake:1", title="Warehouse Supervisor", teaser="shift rosters, stock counts"),
+        job(id="fake:1", title="Backend Engineer", teaser="shift rosters, stock counts"),
     ])
     out = search_jobs.run(BASE, sources={"fake": stub}, seen={}, today="2026-09-22")
     assert [j["id"] for j in out["new"]] == ["fake:1"]
     assert out["knocked_out"] == []
-
-
-def test_run_does_not_mark_knocked_out_postings_as_seen():
-    stub = StubSource("fake", [
-        job(id="fake:1"),
-        job(id="fake:2", company="Royal Gambling Bhd", title="Go Engineer"),
-    ])
-    out = search_jobs.run(BASE, sources={"fake": stub}, seen={}, today="2026-09-22")
-    assert "fake:2" not in out["seen"]
 
 
 def test_run_queries_every_keyword():
@@ -317,26 +481,11 @@ def test_run_queries_every_keyword():
     assert [c["keywords"] for c in stub.calls] == ["backend engineer", "golang"]
 
 
-def test_run_excludes_jobs_seen_on_an_earlier_run():
-    stub = StubSource("fake", [job(id="fake:1")])
-    out = search_jobs.run(BASE, sources={"fake": stub}, seen={"fake:1": "2026-09-01"},
-                          today="2026-09-22")
-    assert out["new"] == []
-    assert out["seen_before"] == 1
-
-
-def test_run_all_flag_keeps_jobs_seen_before():
-    stub = StubSource("fake", [job(id="fake:1")])
-    out = search_jobs.run(BASE, sources={"fake": stub}, seen={"fake:1": "2026-09-01"},
-                          today="2026-09-22", all_=True)
-    assert [j["id"] for j in out["new"]] == ["fake:1"]
-
-
 def test_run_drops_stale_postings_and_keeps_undated_ones():
     stub = StubSource("fake", [
         job(id="fake:1", posted="2026-09-22"),
         job(id="fake:2", posted="2026-08-01", title="Old Role"),
-        job(id="fake:3", posted="", title="Undated Role"),
+        job(id="fake:3", posted="", company="Beta", title="Backend Engineer"),
     ])
     criteria = dict(BASE, days=3)
     out = search_jobs.run(criteria, sources={"fake": stub}, seen={}, today="2026-09-22")
@@ -384,7 +533,7 @@ def test_run_reports_an_unavailable_optional_source():
 def test_run_returns_ranked_new_jobs():
     stub = StubSource("fake", [
         job(id="fake:1", posted="2026-09-10"),
-        job(id="fake:2", posted="2026-09-21", title="Go Engineer"),
+        job(id="fake:2", posted="2026-09-21", title="Senior Backend Engineer"),
     ])
     out = search_jobs.run(BASE, sources={"fake": stub}, seen={}, today="2026-09-22")
     assert [j["id"] for j in out["new"]] == ["fake:2", "fake:1"]
@@ -435,20 +584,31 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
     (tmp_path / "profile.md").write_text(SAMPLE_PROFILE, encoding="utf-8")
     (tmp_path / "seen-jobs.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(search_jobs, "today_iso", lambda: "2026-09-22")
     return tmp_path
 
 
-def test_main_prints_markdown_and_saves_seen(workspace, monkeypatch, capsys):
-    stub = StubSource("jobstreet", [job(id="jobstreet:1")])
-    monkeypatch.setattr(search_jobs, "get_sources", lambda names: {"jobstreet": stub})
-    code = search_jobs.main([])
-    out = capsys.readouterr().out
-    assert code == 0
-    assert "1 new posting" in out
-    assert json.loads((workspace / "seen-jobs.json").read_text(encoding="utf-8")) != {}
-    # criteria came from the profile
-    assert stub.calls[0]["location"] == "Kuala Lumpur"
-    assert stub.calls[0]["salary_min"] == 9000
+def test_main_prints_markdown_and_saves_only_the_kept_postings_as_seen(workspace, monkeypatch, capsys):
+    jobs = [job(id="jobstreet:1"),
+            job(id="jobstreet:2", company="Royal Gambling Bhd", title="Go Engineer")]
+    r = search_with(workspace, monkeypatch, capsys, argv=["--keywords", "backend engineer"], jobs=jobs)
+    assert r.code == 0
+    assert r.out.startswith("## 1 new posting (1 knocked out, 0 seen before)")
+    seen = json.loads((workspace / "seen-jobs.json").read_text(encoding="utf-8"))
+    assert seen == {"jobstreet:1": "2026-09-22"}
+
+
+@pytest.mark.parametrize("flags,headline", [
+    ([], "## 0 new since last run (0 knocked out, 1 seen before)"),
+    (["--all"], "## 1 new posting (0 knocked out, 1 seen before)"),
+])
+def test_main_leaves_out_postings_seen_on_an_earlier_run_unless_all(
+        workspace, monkeypatch, capsys, flags, headline):
+    (workspace / "seen-jobs.json").write_text('{"jobstreet:1": "2026-09-01"}', encoding="utf-8")
+    r = search_with(workspace, monkeypatch, capsys, argv=flags, jobs=[job(id="jobstreet:1")])
+    assert r.out.startswith(headline)
+    seen = json.loads((workspace / "seen-jobs.json").read_text(encoding="utf-8"))
+    assert seen == {"jobstreet:1": "2026-09-01"}
 
 
 def test_main_json_output(workspace, monkeypatch, capsys):
@@ -515,7 +675,7 @@ def test_get_sources_imports_the_real_modules():
 
 # --- final review: the salary floor's currency, an unsupported country --------
 
-RM_FLOOR = search_jobs.read_criteria("- **Salary expectation:** RM 15,000 / month")
+RM_FLOOR = {"salary_min": 15000, "salary_currency": "MYR"}
 
 FLOOR_CURRENCY_CASES = [
     ("sgd posting kept", {"currency": "SGD", "country": "SG", "salary_max": 8000}, None),
@@ -530,16 +690,7 @@ FLOOR_CURRENCY_CASES = [
     "fields,reason", [c[1:] for c in FLOOR_CURRENCY_CASES], ids=[c[0] for c in FLOOR_CURRENCY_CASES]
 )
 def test_salary_floor_applies_only_in_its_own_currency(fields, reason):
-    assert RM_FLOOR["salary_currency"] == "MYR"
     assert search_jobs.knockout(job(**fields), dict(RM_FLOOR)) == reason
-
-
-@pytest.mark.parametrize("value,currency", [
-    ("RM9k/month", "MYR"), ("MYR 9,000", "MYR"), ("S$8,000 / month", "SGD"),
-    ("up to 8 months bonus, SGD 7,500 / month", "SGD"), ("9,000 per month, permanent", ""),
-])
-def test_read_criteria_salary_currency(value, currency):
-    assert search_jobs.read_criteria(f"- **Salary expectation:** {value}")["salary_currency"] == currency
 
 
 def test_run_keeps_a_foreign_floor_away_from_the_board_filter():
@@ -551,6 +702,84 @@ def test_run_keeps_a_foreign_floor_away_from_the_board_filter():
 
 
 def test_run_names_an_unsupported_country():
-    sources = search_jobs.get_sources(["jobstreet"])
-    out = search_jobs.run(dict(BASE, country="ID"), sources=sources, seen={}, today="2026-09-22")
+    """The real jobstreet guard fires before any request; a request would fail the test."""
+    from sources import jobstreet
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("reached the network")
+
+    class Board:
+        NAME = "jobstreet"
+        LAST_WARNINGS = []
+
+        def search(self, *args, **kwargs):
+            return jobstreet.search(*args, fetch=no_network, **kwargs)
+
+    out = search_jobs.run(dict(BASE, country="ID"), sources={"jobstreet": Board()}, seen={},
+                          today="2026-09-22")
     assert out["sources"]["jobstreet"]["warnings"] == ["jobstreet: unsupported country ID"]
+
+
+# --- title variants, relevance, repeats and --limit ---------------------------------
+
+def table_titles(out):
+    return [line.split("|")[5].strip() for line in out.splitlines() if re.match(r"\| \d+ \|", line)]
+
+
+def accounts_jobs():
+    return [job(id="jobstreet:1", title="Accounts Executive", company="Acme", posted="2026-09-10"),
+            job(id="jobstreet:2", title="Key Account Manager", company="Beta", posted="2026-09-21"),
+            job(id="jobstreet:3", title="Sales Executive", company="Gamma", posted="2026-09-21")]
+
+
+def test_a_note_on_the_title_variants_line_is_not_a_search_word(workspace, monkeypatch, capsys):
+    r = search_with(workspace, monkeypatch, capsys,
+                    md=profile(keywords="backend engineer (agreed by the user 2026-11-26), golang [from the review]"))
+    assert [c["keywords"] for c in r.board.calls] == ["backend engineer", "golang"]
+
+
+def test_on_role_rows_come_first_then_neighbours_and_an_off_role_row_is_listed_as_knocked_out(
+        workspace, monkeypatch, capsys):
+    r = search_with(workspace, monkeypatch, capsys, md=profile(keywords="accounts executive"), jobs=accounts_jobs())
+    assert table_titles(r.out) == ["Accounts Executive", "Key Account Manager"]
+    assert "- Gamma — Sales Executive: off-role title" in r.out
+    assert "Titles: row 2 shares only part of a keyword with the title." in r.out
+    assert r.out.startswith("## 2 new postings (1 knocked out, 0 seen before)")
+
+
+def test_a_posting_several_keywords_found_is_listed_once_in_the_table_the_knocked_out_list_and_the_json(
+        workspace, monkeypatch, capsys):
+    md = profile(keywords="accounts executive, finance executive")
+    text = search_with(workspace, monkeypatch, capsys, md=md, jobs=accounts_jobs(), argv=["--no-seen"]).out
+    assert table_titles(text) == ["Accounts Executive", "Key Account Manager"]
+    assert text.count("Sales Executive: off-role title") == 1
+    data = json.loads(search_with(workspace, monkeypatch, capsys, md=md, jobs=accounts_jobs(),
+                                  argv=["--json", "--no-seen"]).out)
+    ids = [j["id"] for j in data["new"]] + [j["id"] for j, _ in data["knocked_out"]]
+    assert sorted(ids) == ["jobstreet:1", "jobstreet:2", "jobstreet:3"]
+    assert [reason for _, reason in data["knocked_out"]] == ["off-role title"]
+
+
+def test_limit_caps_the_table_says_so_and_leaves_the_hidden_rows_unseen(workspace, monkeypatch, capsys):
+    jobs = [job(id=f"jobstreet:{i}", company=f"Firm {i}", posted=f"2026-09-{10 + i}") for i in range(1, 4)]
+    r = search_with(workspace, monkeypatch, capsys, jobs=jobs, argv=["--limit", "2"])
+    assert len(table_titles(r.out)) == 2
+    assert "Titles: showing the first 2 of 3, the rest stay unseen (--limit raises the cap)." in r.out
+    seen = json.loads((workspace / "seen-jobs.json").read_text(encoding="utf-8"))
+    assert sorted(seen) == ["jobstreet:2", "jobstreet:3"]
+
+
+def test_limit_below_one_is_refused(workspace, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as stop:
+        search_with(workspace, monkeypatch, capsys, argv=["--limit", "0"])
+    assert stop.value.code == 2
+
+
+def test_a_user_whose_keywords_match_every_recorded_row_sees_them_ranked_as_before(workspace, monkeypatch, capsys):
+    from sources import mcf
+    rows = mcf.parse_search((FIXTURES / "recorded" / "mcf_search.json").read_bytes(), country="SG")
+    r = search_with(workspace, monkeypatch, capsys, jobs=rows, argv=["--keywords", "software engineer", "--country", "SG",
+                                                                    "--sources", "mcf", "--no-seen"])
+    assert r.out.startswith(f"## {len(rows)} new postings (0 knocked out, 0 seen before)")
+    assert "Titles:" not in r.out
+    assert table_titles(r.out) == [j["title"] for j in search_jobs.rank(rows)]

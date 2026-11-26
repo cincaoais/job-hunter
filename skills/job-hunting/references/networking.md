@@ -1,8 +1,9 @@
 # Networking — the Networker role
 
 A referral turns a ~3% cold application into a ~40% interview chance
-(Ashby, 38M applications, 2025/26), and referrals are under 1% of
-applications (Pin), so each one is worth real effort. Build the referral
+(Ashby, 38M applications, as of 2025/26), and few applications carry one, so
+each one is worth real effort. Every figure here keeps its source and date;
+the user's `market.md` §3 wins when it has a newer one. Build the referral
 map before applying, run short sequences, and log every touch. Messages
 follow `facts-policy.md`: never invent shared history.
 
@@ -13,8 +14,8 @@ follow `facts-policy.md`: never invent shared history.
 - **Fresh posting**: send the referral ask to the warmest contact the day it
   is found, skipping the warm-up touches (not yet connected → the ask goes in
   the connection note). No referral by the posting's second day → apply direct
-  and tell the contact, who can still flag the name. Recruiters screen day-one
-  applicants first and skim again at day two (Blind recruiter AMA 2026).
+  and tell the contact, who can still flag the name. Why day one matters:
+  `sourcing.md` intro.
 - **No posting chosen yet, or not fresh**: send the ask now and state the
   apply-direct date in the same reply — no referral by the follow-up date
   (§3; already connected: day 7) → apply direct to the chosen posting that
@@ -23,8 +24,8 @@ follow `facts-policy.md`: never invent shared history.
   ask, the §3 dates for the contact and for anyone new from the searches,
   and the apply-direct date.
 - A referred application is logged with `--channel referral`. Referral
-  offer rate 7.3% vs 0.2% inbound (Ashby); referred hires close in 29 vs
-  44 days (Pin).
+  offer rate 7.3% vs 0.2% inbound (Ashby, as of 2025/26); referred hires
+  close faster.
 
 ## 2. Referral map per target company
 
@@ -35,6 +36,7 @@ follow `facts-policy.md`: never invent shared history.
 | 2nd-degree | a mutual connection; ask the mutual for the intro first |
 | Current employees in the team | people search with `<Company>%20<role keyword>` |
 | TA / recruiters | people search with `<Company>%20recruiter` |
+| Community (a junior's usual reach) | meetup and open-source contacts, lecturers and course alumni, former interns or clients — ask who the user already knows through their projects |
 
 Always — even when a warm contact is already on file — give the user two
 LinkedIn people-search links to open themselves —
@@ -47,24 +49,26 @@ never fetch the result pages. Add whoever the user names to contacts (§4).
 
 ## 3. The sequence — three touches, one follow-up, then stop
 
-Days are absolute, counted from the first touch (0, 2, 5, 12).
+For contacts only; an application's own nudge is `pipeline.md` §2. Days are
+absolute, counted from the first touch (0, 2, 5, 12).
 
 | Day | Touch (Status code) | What to send |
 |---|---|---|
 | 0 | comment (`c`) | a substantive comment on their recent post — a point or a question, never "great post" |
 | 2 | connect (`k`) | a connection request with a one-line note naming the shared context |
-| 5 | message (`m`) | ≤ 150 words with one specific ask (templates, §5) |
+| 5 | message (`m`) | 100–150 words with one specific ask (templates, §5) |
 | 12 | follow-up (`f`) | one short follow-up, then stop |
 
 - No recent post → connect on day 0 and keep the later days. Already connected
   (ex-colleague, known alumni) → start at the message; follow up 7 days later.
-- Keep messages ≤ 150 words and use the room — reason, one proof, one ask.
-  Pin found 150–199 words perform best, so a two-liner is too thin.
-- Stop after the follow-up; more touches add little — three touches
-  capture ~93% of replies (Pin).
-- LinkedIn leads: message replies ~17% vs email ~5–6%. With a work email
+- Keep messages to 100–150 words — reason, one proof, one ask; a two-liner
+  is too thin. This is the one length rule for outreach.
+- Stop after the follow-up; more touches add little — most replies
+  come within three touches.
+- LinkedIn leads: message replies beat email. With a work email
   known, send the follow-up by email — email + LinkedIn sequences reach
-  ~46% vs ~20% email-only (Pin, 4M messages, Jun 2025–May 2026).
+  ~46% vs ~20% email-only (Pin, 4M messages, Jun 2025–May 2026; verify who
+  the messages were sent by before quoting).
 
 ## 4. Log every touch
 
@@ -87,15 +91,15 @@ sh ${CLAUDE_SKILL_DIR}/scripts/jh tracker.py contacts
   target:" (`strategy.md` §5); check it at the weekly review
   (`pipeline.md` §4).
 
-## 5. Templates — ≤ 150 words, fill every [placeholder] from the profile
+## 5. Templates — 100–150 words, fill every [placeholder] from the profile
 
 Scan every drafted message with `ats_check.py --slop` and replace every
-hit. Before showing a referral ask, check it has exactly one result from
-profile §5 and one question — a second result or an 'or …?' alternative is
-a hit; fix it.
+hit. Before showing a referral ask, check it has exactly one proof from profile
+§5 and one question — a second result or an 'or …?' alternative is a hit;
+fix it.
 
 **Referral ask**
-> Hi [Name] — [shared context]. I'm applying for [role] on [team] at [Company] ([link]). I've spent [n] years on [Y] — for example, [one sourced result from profile §5, as stated], which lines up with [one line from the posting]. Would you be open to referring me? I've attached my resume and a three-line summary you can forward as-is, so it takes two minutes. If the timing is wrong, no problem at all — thank you either way. [Your name]
+> Hi [Name] — [shared context]. I'm applying for [role] on [team] at [Company] ([link]). I've spent [n] years on [Y] — for example, [one sourced result from profile §5, as stated; with no result yet, one §5 project: what it does and my part], which lines up with [one line from the posting]. Would you be open to referring me? I've attached my resume and a three-line summary you can forward as-is, so it takes two minutes. If the timing is wrong, no problem at all — thank you either way. [Your name]
 
 One ask only. No posting chosen → keep [role], [link] and the posting line
 as marked placeholders; don't turn the ask into a 'who's hiring' question.
@@ -130,7 +134,7 @@ send it to the recruiter to pass on. The debrief owns the flow
 
 - Which agencies matter: `markets/my.md`, `markets/sg.md`. Answer good
   recruiter inbound fast: recruiter-sourced candidates interview at ~25%
-  (Ashby).
+  (Ashby, as of 2025/26).
 - **Exclusivity**: one agency per employer. Ask for the client's name before
   any submission; never let two agencies submit the same CV to the same
   employer. Log with `--channel agency` and the client in Notes. Agree to
@@ -146,13 +150,11 @@ send it to the recruiter to pass on. The debrief owns the flow
   the agency portal; never send an NRIC/IC or bank details before an
   offer. WhatsApp-first contact from an unverifiable sender is a scam
   signal (`sourcing.md` §5).
-- **SG**: agency postings fell 18% while direct employers held flat — go
-  direct first (ManpowerGroup via HRO, 2026).
+- **SG**: go direct first (`markets/sg.md` §2).
 
 ## 7. Open to Work
 
-Recruiters search "Open to Work" plus recent activity as intent signals
-(Pin): the day-0 comments double as activity. Employed → the
+Recruiters search "Open to Work" plus recent activity as intent signals: the day-0 comments double as activity. Employed → the
 recruiters-only setting; the public banner only when openness is safe.
 Headline and settings: `profile-optimizer.md`.
 

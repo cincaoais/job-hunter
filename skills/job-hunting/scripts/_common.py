@@ -8,6 +8,7 @@ it without a virtualenv.
 from __future__ import annotations
 
 import datetime
+import errno
 import html as html_mod
 import http.client
 import importlib
@@ -19,6 +20,7 @@ import ssl
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -68,11 +70,34 @@ def workspace_dir() -> Path:
     return Path.home() / "job-hunt"
 
 
+def resolve_input(path) -> Path:
+    """An input path as given when it is absolute or exists, else the same path under the workspace.
+
+    Instruction files write `resumes/<file>.md` from whatever folder the session is in.
+    Raises FileNotFoundError naming both places when a relative path is in neither.
+    """
+    path = Path(path)
+    if path.is_absolute() or path.exists():
+        return path
+    in_workspace = workspace_dir() / path
+    if in_workspace.exists():
+        return in_workspace
+    raise FileNotFoundError(errno.ENOENT, f"not found (looked in {Path.cwd() / path} and {in_workspace})", str(path))
+
+
 def slugify(s: str) -> str:
-    """Lowercase, collapse anything that isn't a-z0-9 into single hyphens."""
-    s = s.lower()
-    s = re.sub(r"[^a-z0-9]+", "-", s)
-    return s.strip("-")
+    """Lowercase, collapse anything that is not a letter, digit or mark into single hyphens.
+
+    Letters of any script stay ("café", "华为"); for ASCII input the result is a-z0-9 and hyphens.
+    """
+    s = unicodedata.normalize("NFKC", s).lower()
+    s = "".join(ch if unicodedata.category(ch)[0] in "LNM" else "-" for ch in s)
+    return re.sub(r"-+", "-", s).strip("-")
+
+
+def interview_slug(company: str, role: str) -> str:
+    """The `interviews/` folder of a pipeline row; tracker.py and interview.py must agree on it."""
+    return slugify(f"{company} {role}") or "interview"
 
 
 def optional_import(name: str):
@@ -224,20 +249,25 @@ def docx_text(data: bytes) -> str:
 
 # --- Parsing helpers shared by the board sources -----------------------------
 
-_FIRST_INTS_RE = re.compile(r"\d[\d,]*")
+_FIRST_INTS_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)([kK]\b)?")
 
 
 def first_two_ints(label: str) -> tuple[int | None, int | None]:
-    """First two integers in `label` as (min, max).
+    """First two numbers in `label` as whole-number (min, max).
 
-    One number means both bounds; no digits at all means (None, None). Used
-    for the boards' free-text salary labels.
+    One number means both bounds; no digits at all means (None, None). A `k`
+    suffix multiplies by 1,000 ("$10k" -> 10000, "RM 3.5k" -> 3500) and, when
+    only the second bound has it, lifts a smaller first bound too ("8 - 10k").
+    Used for the boards' free-text salary labels.
     """
-    nums = [int(n.replace(",", "")) for n in _FIRST_INTS_RE.findall(label or "")]
+    found = _FIRST_INTS_RE.findall(label or "")
+    nums = [round(float(raw.replace(",", "")) * (1000 if suffix else 1)) for raw, suffix in found]
     if not nums:
         return None, None
     if len(nums) == 1:
         return nums[0], nums[0]
+    if found[1][1] and not found[0][1] and nums[0] * 1000 <= nums[1]:
+        nums[0] *= 1000
     return nums[0], nums[1]
 
 
@@ -303,7 +333,7 @@ def rows_of(container, key: str) -> list:
 JOB_KEYS = (
     "id", "source", "title", "company", "location", "mode",
     "salary_min", "salary_max", "currency", "salary_label",
-    "posted", "url", "teaser", "applicants", "country",
+    "posted", "url", "teaser", "applicants", "country", "skills",
 )
 DETAIL_KEYS = ("description_md", "title", "company", "url", "screening_questions",
                "location", "salary_label", "posted")
@@ -312,7 +342,8 @@ DETAIL_KEYS = ("description_md", "title", "company", "url", "screening_questions
 def job_record(source: str, country: str, **fields) -> dict:
     """A normalized job dict with every key present ("" / None when unknown)."""
     rec = dict.fromkeys(JOB_KEYS, "")
-    rec.update(source=source, country=country, salary_min=None, salary_max=None, applicants=None)
+    rec.update(source=source, country=country, salary_min=None, salary_max=None, applicants=None,
+               skills=[])
     unknown = sorted(set(fields) - set(JOB_KEYS))
     if unknown:
         raise KeyError(f"unknown job fields: {unknown}")
@@ -474,6 +505,90 @@ def write_table(md: str, columns: list[str], rows: list[dict], heading: str | No
     if out:
         out += "\n\n"
     return out + "\n".join(block) + "\n"
+
+
+# --- Title variants and the role match --------------------------------------
+
+_SQUARE_NOTE_RE = re.compile(r"\[[^\]]*\]|\[[^\],;|\n]*")
+_ROUND_NOTE_RE = re.compile(r"\([^()]*\)|\([^(),;|\n]*")
+
+
+def drop_notes(value: str) -> str:
+    """`value` without bracketed notes: a closed note, or an unclosed one up to the next separator."""
+    return _ROUND_NOTE_RE.sub("", _SQUARE_NOTE_RE.sub("", value or ""))
+
+
+def title_variants(value: str) -> list[str]:
+    """The job titles of a profile's `Search keywords / title variants` line.
+
+    A bracketed note ("finance executive (agreed 2026-11-26)") is dropped before the line is
+    split on commas and semicolons, so it never becomes a search word.
+    """
+    parts = (p.strip().strip('"').strip("'").strip() for p in re.split(r"[,;]", drop_notes(value)))
+    return [p for p in parts if p]
+
+
+# Seniority levels, lowest first: a title or target word maps to its row's index.
+SENIORITY_LEVELS = (
+    ("intern", ("intern", "internship", "trainee")),
+    ("junior", ("junior", "jr", "graduate", "entry level", "entry-level")),
+    ("mid", ("mid", "mid-level", "intermediate")),
+    ("senior", ("senior", "sr")),
+    ("lead", ("lead", "staff", "principal", "architect")),
+    ("head", ("head", "manager", "director")),
+)
+
+ON_ROLE, NEIGHBOUR, OFF_ROLE = "on-role", "neighbour", "off-role"
+_TOKEN_RE = re.compile(r"[a-z0-9+#]+")
+GLUED_NEW_RE = re.compile(r"(?<=[a-z])New$")
+_STEM_SUFFIXES = ("ments", "ment", "ings", "ing", "ers", "er", "ors", "or", "es", "s")
+_LEVEL_WORDS = frozenset(w for _, entries in SENIORITY_LEVELS
+                         for entry in entries for w in re.findall(r"[a-z]+", entry))
+MIN_STEM = 4
+
+
+def _stem(word: str) -> str:
+    """The word without its inflection (engineers, engineering, engineer -> engine; java stays java)."""
+    changed = True
+    while changed:
+        changed = False
+        for suffix in _STEM_SUFFIXES:
+            if word.endswith(suffix) and len(word) - len(suffix) >= MIN_STEM:
+                word, changed = word[:-len(suffix)], True
+                break
+    return word
+
+
+def _is_level(word: str) -> bool:
+    return word in _LEVEL_WORDS or word.rstrip("s") in _LEVEL_WORDS
+
+
+class RoleMatcher:
+    """Sorts a title into on-role, neighbour or off-role against the role's keywords.
+
+    A keyword's words are its stems without level words (junior, senior, lead...) unless the level
+    word ends the keyword ("product manager"). On-role: the title has every word of one keyword.
+    Neighbour: it shares a distinctive word with one. The last word of a keyword of two or more
+    words names the function (engineer, developer, analyst) and is shared by unrelated jobs, so the
+    words before it are the distinctive ones; a one-word keyword is distinctive whole.
+    """
+
+    def __init__(self, keywords: list[str]):
+        self.keywords: list[tuple[set[str], set[str]]] = []
+        for keyword in keywords:
+            words = _TOKEN_RE.findall(keyword.lower())
+            kept = [w for i, w in enumerate(words) if i == len(words) - 1 or not _is_level(w)]
+            stems = list(dict.fromkeys(_stem(w) for w in kept))
+            if stems:
+                self.keywords.append((set(stems), set(stems[:-1] if len(stems) > 1 else stems)))
+
+    def tier(self, title: str) -> str:
+        stems = {_stem(w) for w in _TOKEN_RE.findall(GLUED_NEW_RE.sub("", title or "").lower())}
+        if any(words <= stems for words, _ in self.keywords):
+            return ON_ROLE
+        if any(distinctive & stems for _, distinctive in self.keywords):
+            return NEIGHBOUR
+        return OFF_ROLE
 
 
 def today() -> str:

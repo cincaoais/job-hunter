@@ -58,11 +58,21 @@
 
 ## STAR stories
 > Title + one line each. Expand out loud in the interview, not on paper.
-> Themes come from the debrief vocabulary (intro, motivation, strengths-weaknesses, leadership, conflict, failure, pressure, initiative, technical, coding, system-design, case, logistics, salary, curveball, other).
+> Themes come from the debrief vocabulary (intro, motivation, strengths-weaknesses, leadership, conflict, failure, pressure, initiative, technical, coding, system-design, case, logistics, salary, curveball, other). `technical` is the user's craft in any field (a close, a campaign, a hire); `coding` and `system-design` apply to software roles only. Stories come from jobs, with or without projects.
 
 1. **Title:** — one line (themes: …)
 2. **Title:** — one line (themes: …)
 3. **Title:** — one line (themes: …)
+
+## Project walk-throughs
+> One per project, practice or tool the resume leans on: the problem; one
+> decision and its trade-off; what went wrong and how it was caught (for a
+> routine, one check or correction). No honest answer, and the claim is
+> softened or dropped (facts-policy section 4).
+
+| Project / practice / tool | The problem | One decision and its trade-off | What went wrong, or the check or correction |
+|---|---|---|---|
+| | | | |
 
 ## Essay prompts
 > Longer free-text questions ("greatest achievement", "why you") — built from the STAR titles above, tailored per posting.

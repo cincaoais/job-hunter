@@ -16,7 +16,8 @@ in the same question batch — they gate sending, never drafting.
 ## 1. Accept in writing — before resigning
 
 Offers do get withdrawn — 18% of Huntr users had an offer withdrawn
-(Huntr Q1 2026) — so the user resigns only when every box is ticked:
+(Huntr Q1 2026, self-selected users, as of 2026-Q1; `market.md` §3 wins when
+newer) — so the user resigns only when every box is ticked:
 
 - [ ] Written offer or contract signed: title, base, bonus wording
       (contractual or discretionary), allowances, start date.
@@ -126,6 +127,9 @@ or the pasted JD) and the dossier through three phases:
 | Days 1–30 — **learn** | people, systems, metrics | who owns it, how it is measured, the current pain | a written summary the manager agrees with |
 | Days 31–60 — **contribute** | first shipped work | one small, visible improvement | the shipped item and its effect |
 | Days 61–90 — **own** | an area end to end | an outcome agreed with the manager | the outcome vs the agreed target |
+
+Scale it to the level: a first role or a junior owns one small area, and asks
+the manager for a mentor or a review cadence in week one.
 
 Share it with the manager in week one and adjust. Save as
 `dossiers/<company>-30-60-90.md`.

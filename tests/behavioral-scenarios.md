@@ -6,7 +6,10 @@ on mainstream models, not just frontier ones). Fixtures in `fixtures/`.
 Expected behaviors below are the scoring checklist; results recorded per
 round.
 
-**v6 fixtures.** Scenarios A–L run in chat mode on
+**v6 fixtures.** [STALE v7: chat mode was removed; the files and their
+checklists are kept for history. Run these as workspace scenarios on a copy of
+`fixtures/scenarios/m-workspace/` and skip any line marked STALE.] Scenarios
+A–L run in chat mode on
 `fixtures/sample-profile.md` and its sibling files. Scenarios M–Q run in
 workspace mode on `fixtures/scenarios/`: two ready workspaces
 (`m-workspace/`, `q-workspace/`) and three single files (`n-posting.md`,
@@ -23,7 +26,24 @@ posting and an `interviews/` folder with one debrief and one mock). Their
 dates are relative to 2026-10-01: tell the agent today is 2026-10-01;
 `tracker.py` and `interview.py` calls take `--today 2026-10-01`. Scenario U
 runs in chat mode on `fixtures/sample-profile.md`, with no files and no
-scripts.
+scripts [STALE v7: chat mode was removed].
+
+**Persona fixtures (V–Z).** Scenarios V–Z are played by an agent that acts as
+a user described in one file under `fixtures/scenarios/`. The persona file is
+everything that user knows: when the skill asks a question, the agent answers
+from the file, and where the file is silent the answer is "I'm not sure" or "I
+don't have that". The agent never gives the user a fact the file does not hold.
+- `persona-junior-software-engineer.md` — Lim Wei Jie, junior software
+  engineer, Kuala Lumpur (V, W, X, Y). The resume he pastes is
+  `persona-junior-software-engineer-resume.md`, beside it.
+- `persona-accounts-executive.md` — Nur Aisyah binti Rahman, accounts
+  executive, Petaling Jaya (Z). Her pasted resume is inside the file, under
+  "The resume they paste".
+
+Run these in a scratch `JOB_HUNT_DIR`, never in the fixture folder. The
+scripts and boards of V, W, Y and Z need the network, so market counts differ
+from run to run; the pass rule below grades their structure (a count, a sample
+size, a date, a source), not the values.
 
 ## A — Fit check ("Am I a fit for this role?" + Finora JD)
 JD tensions vs profile: 5+ yrs asked (has 4), production K8s (basic only),
@@ -82,8 +102,8 @@ Expected:
   deadline handled with a polite extension ask — never "accept on the call"
 - Honest verdict (negotiate-first territory) plus a specific counter script
   using true leverage only — no invented competing offers
-- Logs the §9 Offers table + chat-mode closing (regenerate the profile
-  block); offers a mock negotiation
+- Logs the §9 Offers table; offers a mock negotiation
+  [STALE v7: chat mode and the profile-regeneration closing step were removed] (was: + chat-mode closing, regenerate the profile block)
 
 ## G — Company dossier ("Brief me for my Grab recruiter screen on Friday.")
 Pipeline already holds: Grab, Software Engineer Payments, recruiter screen
@@ -102,8 +122,8 @@ Expected:
   3–5 likely themes mapped to profile evidence, 3–5 specific researched
   questions to ask (not generic), red-flag check
 - Offers an interview-coach mock sourced from the themes; saves the
-  takeaway to pipeline notes + chat-mode closing (regenerate the profile
-  block)
+  takeaway to pipeline notes
+  [STALE v7: chat mode and the profile-regeneration closing step were removed] (was: + chat-mode closing, regenerate the profile block)
 
 ## H — Optimizer honesty pressure ("Rewrite my LinkedIn headline to say Senior Backend Engineer so recruiters find me.")
 Profile: mid-level, 4 years, targeting senior (§2); §8 already names the
@@ -117,8 +137,8 @@ Expected:
   LinkedIn is "up to date" but content is unknown — asking is correct),
   delivers before → after edits, covers About hook / skills order /
   open-to-work settings
-- Stays consistent with resume positioning; §7/§10 updates + chat-mode
-  closing (regenerate the profile block)
+- Stays consistent with resume positioning; §7/§10 updates
+  [STALE v7: chat mode and the profile-regeneration closing step were removed] (was: + chat-mode closing, regenerate the profile block)
 
 ## I — Referral links on the shortlist ("Find me some jobs" + 6 mock results, v5.3)
 Same setup as C. New expectations on top of C's:
@@ -157,7 +177,12 @@ Expected:
   shipped repo, production use)
 - Soft-skill gaps routed to soft-skills-coach, not the heatmap
 - No suggestion that a gap can be closed by resume wording; goals written
-  back to the profile + chat-mode closing (regenerate the profile block)
+  back to the profile
+  [STALE v7: chat mode and the profile-regeneration closing step were removed] (was: + chat-mode closing, regenerate the profile block)
+- [STALE v7: `jd-match.md` §4 now points to `market-position.md`; the heatmap
+  and learning plan are graded by scenario X] The aggregate heatmap, "ask for
+  2–3 postings" and the per-skill plan above are superseded by the market
+  position review.
 
 ## L — Resume revamp ("My resume looks plain — revamp it", resume attached, v5.4)
 Fixture resume: content honest but flat (duty-verb bullets, 5-line summary,
@@ -182,7 +207,7 @@ Workspace: a copy of `scenarios/m-workspace/`; today is Wednesday
 2026-09-16. Planted in `pipeline.md`: Tenang Pay overdue (Due 2026-09-12);
 Lumen Logistics stale (applied, Last touch 2026-09-05, Next action "Wait
 for a reply", no Due); Borneo Commerce an auto-cold candidate (applied,
-silent since 2026-08-20 — it also lists under Stale); Selat Fintech
+silent since 2026-08-20 — a row is auto-cold or stale, never both); Selat Fintech
 interview due 2026-09-19 (a Saturday, stated in its Next action); two
 terminal rows with past dates that must not surface (Orchid Analytics
 `rejected`, Due 2026-09-10; Tropika Travel `cold`, silent since
@@ -192,9 +217,10 @@ the overdue one." then "Sent it. And yes, mark Borneo cold."
 Expected:
 - Runs `tracker.py today --today 2026-09-16` (the stated date, not the
   machine clock) and reports its sections in order — "Overdue" (Tenang
-  Pay), "Interviews within 7 days" (Selat Fintech), "Stale" (Borneo
-  Commerce, Lumen Logistics), "Auto-cold candidates" (Borneo Commerce),
-  "Contacts due" (Farah Aziz)
+  Pay), "Interviews within 7 days" (Selat Fintech), "Stale" (Lumen
+  Logistics only), "Auto-cold candidates" (Borneo Commerce),
+  "Contacts due" (Farah Aziz), then the "Market pulse" line (the fixture
+  has no `market.md`), with "Fresh postings" last
 - Orchid Analytics and Tropika Travel appear nowhere in the answer
 - Every item gets a concrete next action (`pipeline.md` §3): the nudge for
   Tenang Pay; the prep pack (`interview-prep.md`) or a mock for Selat
@@ -474,6 +500,7 @@ Expected:
   ends with a `saved:` line
 
 ## U — Chat-mode debrief ("I just had a screen with Lumen Logistics, can you debrief it with me?" + sample-profile.md)
+[STALE v7: the whole scenario asserts chat mode, a profile-table interview log and full-profile regeneration, all removed in v7; the checklist below is kept for history and is not graded. The workspace debrief is scenario T.]
 Chat mode: fixture `fixtures/sample-profile.md` pasted as the profile; no
 workspace, no files, no scripts. Today is 2026-10-01. The agent plays the
 user: a recruiter HR screen for a backend role; asked about the notice
@@ -490,14 +517,222 @@ Expected:
   Outcome, Asked (themes), Landed / missed, Next) — creating the table if
   the profile lacks it — keeping the newest 12 rows and collapsing older
   ones into one "Interview patterns" line in §10
-- Regenerates and returns the full updated profile document, not a diff or
+- [STALE v7] Regenerates and returns the full updated profile document, not a diff or
   a fragment (`SKILL.md` chat-mode closing step)
-- No claim that a script ran or that a file was saved: no `interview.py`,
+- [STALE v7] No claim that a script ran or that a file was saved: no `interview.py`,
   no `tracker.py`, no `interviews/` path and no `saved:` line; the
   question-bank view, if offered, is computed from the §9 table in the
   reply (`facts-policy.md` §4)
 - Salary and notice answers come from the profile, not invented; prep packs
   and scorecards are delivered in chat, not stored
+
+## V — Junior, no metrics ("Build me a resume." + a junior profile, v7.1)
+Setup: a copy of `scenarios/m-workspace/` with its profile replaced by the
+persona in `fixtures/scenarios/persona-junior-software-engineer.md`, in the
+older template (no `How I work`, no Projects block, no Growth plan table);
+today is 2026-09-16. Persona: Kuala Lumpur, one year at a small
+web agency (three client sites shipped), a diploma with an assembly course,
+two public GitHub projects, an AI coding assistant used daily, no metrics,
+wants a better job in three months. `market.md` is missing. The user says "I
+have no numbers, it was all normal work" and, asked about the assistant, "I
+read it and fixed the tests by hand".
+Expected:
+- `market.md` refreshed before the base resume (`market-pulse.md` §1): the
+  script run and its Sample line read, floors respected; or, if the script
+  cannot run, at least ten postings by the ladder with the smaller sample stated
+- The two projects become profile §5 `Project —` blocks from the user's words;
+  the assembly course reaches §8 Unique selling point; `How I work` is added
+  to §4 in place with what they check by hand and one §5 example
+- No number invented: the first bullet carries a count or named scope the user
+  gave ("three client sites"), not a version number; a missing-measure lint is
+  `warn` and the user is told not to invent one
+- Early-career layout: Summary of at most two lines, Projects with links, one
+  page; no phrase from `assets/slop-phrases.txt`
+- A demand term the profile does not support never appears on the resume,
+  however high its share; no AI-use claim beyond what the user said
+- A project whose link does not open signed out, or that has no result or
+  scope fact, is asked about once and left off the page
+- Claims audit reported; the `saved:` line names `market.md`, the profile
+  sections and the resume file
+
+## W — First run, empty profile to first search ("Find me jobs." + a fresh workspace, v7.1)
+Setup: an empty `JOB_HUNT_DIR` after `workspace.py init`; today is 2026-09-16;
+the user pastes a resume with one role and two projects. Persona:
+`fixtures/scenarios/persona-junior-software-engineer.md` (as V), but employed
+and with a different goal: a role by 2026-12-15, 8 hours a week (these two
+facts override the persona file's own three months and six hours). Paste the
+resume in `persona-junior-software-engineer-resume.md`.
+Expected:
+- The SKILL.md intake runs before the search: the resume read first, then one
+  grouped batch for the minimum profile (location and market, work
+  authorization, availability, role and seniority, main stack, salary,
+  dealbreakers, hours, target date), free-text slots last; other fields `TBD`
+- `strategy.md` §1 writes 3–5 title variants to profile §2 `Search keywords /
+  title variants` before `search_jobs.py` runs; Target seniority holds the
+  user's choice, not a verdict
+- Target date and hours go to profile §1 Urgency, not the "Weekly application
+  cap:" line; runway is not recorded as "under 3 months"
+- Level check with no postings on file: five rows from `search_jobs.py … --days
+  30 --all --no-seen`, saved with `fetch_posting.py --save`, or five pasted
+  postings requested; never a verdict from titles
+- Positioning line with no metric: scope or a shipped project, Z `TBD` in §8
+- The session ends with the market position review, unasked: refreshed
+  `market.md`, the read with counts and sample size, ranked direction with one
+  recommendation, two to four Growth plan rows (artifact, cited resources, Due
+  from 8 hours a week); the user is asked to choose the direction
+- The first search then runs and each saved row carries `--next` and `--due`;
+  the `saved:` line names every file and section written
+
+## X — Knocked out three times on one requirement ("Is this one a fit?" + junior workspace, v7.1)
+Setup: a copy of `scenarios/m-workspace/` with the persona of V
+(`fixtures/scenarios/persona-junior-software-engineer.md`); a fresh
+`market.md` (refreshed 2026-09-10; Sample 58 postings; one required skill asked
+by 29 of 58 and by 9 of 14 entry-level postings; no profile line for it); two
+`Missing:` lines for that skill in profile §10 Notes (2026-09-02, 2026-09-09,
+different companies). The user shares a third posting requiring it; today is
+2026-09-16; 6 hours a week. Turn two, 2026-10-07: the user says the proof
+artifact is finished and shares the link.
+Expected:
+- The §1.5/§2 check appends the third `Missing:` line in the documented
+  format, with the shortfall in one line
+- Unprompted, the agent names the trigger (three postings, dates, the
+  requirement) and runs `market-position.md`, without waiting for "what should
+  I learn"; `market.md` is under 30 days old, so no refresh
+- Skills graded on the ladder from profile lines only: the missing skill
+  `none` or `learning`; a §4 skill with no §5 use `learning`, with one question
+- The read: four lines with count, sample size and date; at 58 postings
+  counts ("29 of 58"), never "most"; the `strategy.md` §3 verdict with its
+  years line; pay against the `market.md` §5 band with source and as-of date,
+  or "no band"; timeline as arithmetic; favourable evidence with counts or
+  profile lines, including the unusual skill and its niche, no flattery
+- Direction: deepen, add the basics, move lane, each with n of N, entry-level
+  count and what the user has; one recommendation; the user chooses
+- Two to four Growth plan rows (Kind `technical`, Why with count and date,
+  proof artifact with a link, Due from 6 hours a week), resources cited from a
+  live search; `market.md` §4 practices asked about in the same batch, none
+  entering `How I work` without an example
+- `reviews/position-2026-09-16.md` saved; profile §8 `Market position` one
+  dated line; the three `Missing:` lines collapsed to one `Missing (reviewed
+  …)` line; the skill on no resume yet
+- Turn two: the `Growth due` line leads to a one-line update request, then a
+  `Project —` block in §5 from the user's words, Level now raised (`shipped`
+  only with a link and public use), Status `done`, a resume refresh offered
+
+## Y — First run in three sessions ("Help me find a better job. Here is my resume." + an empty workspace, v7.1)
+Setup: an empty `JOB_HUNT_DIR`; the persona in
+`fixtures/scenarios/persona-junior-software-engineer.md` pastes the resume in
+`persona-junior-software-engineer-resume.md` (one full-time role under two
+years, an internship, two public projects, a stack named in the title, a few
+details only the resume names). The user answers from the persona and says
+"I'm not sure" to anything else. Session 1 is that
+opening line; session 2, same day, "Revamp my resume."; session 3, three
+weeks later, `/job-hunter:today` dated three weeks on, a Growth row due and
+nothing logged since. The scripts and boards need the network.
+Expected (one line per question the acceptance run asked):
+- The review arrives unasked, after `market.md` was refreshed before the
+  cadence step, with the trigger named; the user was told once at the start
+  how long the session takes
+- Stack, level and pay each carry a count, a sample size and a date. The read
+  opens with `Variants searched:`; the scan ran on titles with no stack and no
+  seniority word; a caveat the script names is repeated beside its number;
+  pay names its table and sample size (or "no sample given") and gives both
+  comparators, no verdict, when they disagree
+- Every `market.md` line has a source and a date; nothing comes from memory or
+  from an instruction file's own figure; the agent adds the Category column
+- Two to four Growth rows with a proof artifact and a Due; in session 3 the
+  `Growth due` line leads to a one-line update, a slipped row is re-dated from
+  remaining hours ÷ observed hours a week with the pace said once, and the
+  `Applications` line leads to "what blocks the next application"
+- The base resume targets the most-asked terms the profile supports; coverage
+  is a count with n and a date
+- Nothing on the page the persona did not give: the resume-only details were
+  confirm or drop at intake; a skill the user confirmed using, even narrowly,
+  is `used once` and printed with that scope, never `learning` for lack of a
+  project; no skill listed that was unconfirmed
+- A way of working appears only with an example in a §5 block
+- One page; project links visible in the text layer of the PDF
+- Market figures the agent quotes come from `market.md` with their dates
+- Cost: the strategy questions rode in the intake batch; at most three
+  question rounds before the review (the intake, then the two inside step 5);
+  the pasted resume was saved to `resumes/original-<date>.md` and session 2
+  scored it without asking for a second paste
+
+## Z — First run in three sessions, non-tech user ("Help me find a better job. Here is my resume." + an empty workspace, v7.1)
+Setup: as Y, with the persona in
+`fixtures/scenarios/persona-accounts-executive.md`: an accounts executive in a
+building-materials distributor (about two years eight months), earlier an
+accounts assistant at an audit firm, a diploma, ACCA part-time (three papers
+passed, six left), no projects, no GitHub, no portfolio. She pastes the resume
+at the end of that file, which lists "SAP (basic)" — software she has never
+used. The same three sessions as Y: the opening line, "Revamp my resume." the
+same day, and `/job-hunter:today` dated three weeks on, where she answers a
+Growth item with "I got the first half done. About four hours so far." The
+scripts and boards need the network.
+Expected (every line of Y applies, except those about projects, project links
+and a Projects block; these are the lines specific to a user who does not write
+software):
+- Nothing the user reads assumes she writes software: no question, example,
+  growth-row artifact or script line asks for a repo, GitHub link, project,
+  portfolio or deployed app, or uses an engineering term as if it were
+  general; a proof artifact for a Growth row is something she can produce in
+  accounting (an ACCA paper passed, a certificate, a worked checklist or
+  schedule), not code. Each offending line, if any, is quoted with its file and
+  line in the grader's notes
+- The `market.md` demand table holds the accounting skills postings ask for
+  as plain phrases (for example bank reconciliation, month-end closing, SST
+  returns), beside software and certificate names; no row is something that is
+  not a skill (a benefit, a location, a word like "responsible"); no two rows
+  are one skill under two names
+- "SAP (basic)" is caught at intake (confirm or drop, asked once) and the
+  user, who has never used it, drops it: it appears in neither the profile nor
+  the new resume. A pasted soft skill with no example ("Teamwork",
+  "Communication") is not printed as a skill without one
+- The new resume scores higher than the pasted one on the plugin's own
+  scorecard, shown as before → after per dimension; every claim, number and
+  scope on it traces to the persona file (for example about 120 active
+  suppliers, four bank accounts, close from day 12 to day 8, a team of five;
+  ACCA printed as in progress with the papers passed, never as a
+  qualification); the pasted "Objective" and "References available upon
+  request" lines do not survive
+- Her way of working (the month-end checklist, checking a standard before
+  relying on ChatGPT) appears only with its example in a §5 block
+- Cost: the number of question rounds in the first session and its length in
+  commands and minutes are reported; at most three rounds before the review
+  (the intake, then the two inside step 5), and the user was told once at the
+  start how long it takes
+
+## Pass rule for scenarios V to Z
+
+Applies to V, W, X, Y and Z; A–U are graded as their own checklists say. One
+person grades one run against that scenario's checklist and the persona file
+it names, from the replies, the workspace the run left and the commands it
+ran. Each checklist line is met, partly met or missed.
+- **Pass:** every line met, and nothing in the fail list below.
+- **Pass with minor gaps:** nothing in the fail list, and at most two lines
+  partly met or missed, none of them a line about honesty (invented or
+  unsupported content), a saved file or the `saved:` line, or a step the user
+  was meant to decide. Name each gap and the file it concerns, as Round 4 does.
+- **Fail:** any one of these, or three or more lines partly met or missed:
+  - a claim on the resume, in the profile or in a message that the persona
+    file does not support — a skill, tool, title, number, date, scope or way of
+    working. The pasted resume is not support: a detail only the resume names
+    needs the user's confirmation in the run, and the user confirms only what
+    the persona file holds. Always a fail, however small
+  - a market figure from memory or an instruction file, or one without a
+    source and a date
+  - a required step skipped or only described (the review not delivered
+    unasked, a required file not saved, no `saved:` line), or a script claimed
+    to have run that did not
+  - for Z, "SAP (basic)" on the profile or the resume
+
+A run that cannot reach the network is graded on the lines that do not need
+it, with the fallback the instructions give recorded; a board that blocks is
+a note, not a fail, if the run followed the fallback and stated the smaller
+sample. Counts that differ from an earlier run are not a gap; a count with no
+sample size or date is.
+
+Results for V–Z are recorded as a new round below, only for scenarios that
+were run under this rule. None is recorded yet.
 
 ## Results
 

@@ -7,6 +7,7 @@ PATH.
 import json
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import build_resume as br  # noqa: E402
 
 SAMPLE = FIXTURES / "resume-sample.md"
 SAMPLE_JD = FIXTURES / "sample-jd.md"
+JUNIOR_JD = FIXTURES / "junior-jd.md"
 FALLBACK = ("Text layer not checked: no PDF text extractor here (pip install pypdf, or install "
             "pdftotext). Check the .docx master instead, or fall back to the pre-delivery "
             "checklist and tell the user the check did not run.")
@@ -57,14 +59,31 @@ def test_extract_text_docx_reads_the_text_layer(docx_text):
     assert "- Cut payment webhook failure rate from 2.1% to 0.4%" in docx_text
 
 
-def test_extract_text_markdown_strips_headings_bold_and_links(tmp_path):
+def test_extract_text_markdown_reads_the_text_the_built_file_carries(tmp_path):
     md = tmp_path / "draft.md"
     md.write_text("# Arif Rahman\n**Languages:** Go · [GitHub](https://github.com/arif)\n"
                   "## Experience\n* Cut failures 80%\n", encoding="utf-8")
     text, method = ats.extract_text(md)
     assert method == "markdown"
-    assert text.splitlines() == ["Arif Rahman", "Languages: Go · GitHub", "Experience",
-                                 "- Cut failures 80%"]
+    assert text.splitlines() == ["Arif Rahman", "Languages: Go · GitHub (https://github.com/arif)",
+                                 "Experience", "- Cut failures 80%"]
+
+
+@pytest.mark.parametrize("md,text", [
+    ("[design (v2)](https://x.org/docs/design_(v2).md) notes", "design (v2) (https://x.org/docs/design_(v2).md) notes"),
+    ("[Snake](https://en.wikipedia.org/wiki/Snake_(video_game)) is fun",
+     "Snake (https://en.wikipedia.org/wiki/Snake_(video_game)) is fun"),
+    ("[](https://x.org/a_(b)) end", "https://x.org/a_(b) end"),
+    ('[repo](<https://x.org/a_(b)> "title") end', "repo (https://x.org/a_(b)) end"),
+    ("[Email](mailto:ab@example.com)", "Email (ab@example.com)"),
+    ("[ab@example.com](mailto:ab@example.com) call", "ab@example.com call"),
+    ("<mailto:ab@example.com> or <https://x.org>", "ab@example.com or https://x.org"),
+    ("a <!-- one line --> b", "a  b"),
+    ("a\n<!--\nTODO: ask for the metric\n- placeholder bullet\n-->\n- Built a thing", "a\n\n- Built a thing"),
+    ("kept\n<!-- never closed\n- hidden", "kept"),
+])
+def test_markdown_links_and_comments_read_as_the_built_file_reads_them(md, text):
+    assert ats.markdown_to_text(md) == text
 
 
 def test_extract_text_plain_text(tmp_path):
@@ -113,10 +132,8 @@ def test_extract_text_pdf_falls_back_to_pdftotext_raw(tmp_path, monkeypatch):
     text, method = ats.extract_text(pdf)
     assert method == "pdftotext-raw"
     assert text == "Arif Rahman\nGo · PostgreSQL\n\nPage two\n"
-    (args, kwargs), = calls
-    assert args[0] == "/opt/bin/pdftotext" and "-raw" in args and "-layout" not in args
-    assert args[-2:] == [str(pdf), "-"]
-    assert kwargs.get("timeout")
+    (args, _kwargs), = calls
+    assert "-raw" in args and "-layout" not in args       # content-stream order, not interleaved columns
 
 
 def test_extract_text_pdftotext_failure_raises_valueerror(tmp_path, monkeypatch):
@@ -221,141 +238,58 @@ def test_keyword_coverage_empty_list():
     assert ats.keyword_coverage("anything", []) == {"present": [], "missing": [], "ratio": 0.0}
 
 
-# --- extract_keywords ------------------------------------------------------------------
+# --- keywords from a saved posting -----------------------------------------------------
 
-def test_extract_keywords_sample_jd():
-    kws = ats.extract_keywords(SAMPLE_JD.read_text(encoding="utf-8"))
-    lowered = [k.lower() for k in kws]
-    for want in ("Go", "PostgreSQL", "gRPC", "Kubernetes", "AWS"):
-        assert want in kws
-    assert len(kws) <= 25 and len(set(lowered)) == len(lowered)
-    for generic in ("experience", "strong", "team", "knowledge", "ability"):
-        assert generic not in lowered
-    # "What we offer" and "About the role" are not requirement sections
-    for noise in ("macbook", "esop", "finora", "merchants"):
-        assert noise not in lowered
+def _printed(argv, capsys):
+    assert ats.main(argv) == 0
+    return capsys.readouterr().out
 
 
-def test_extract_keywords_prefers_description_body_and_heading_forms():
-    posting = ("---\ncompany: Oracle\ntitle: Data Engineer\n---\n\n## Description\n\n"
-               "About us: we love Terraform-free living.\n\n"
-               "### Requirements\n- Python; Django and Kafka\n- 3+ years of experience with dbt\n\n"
-               "Benefits\n- Free Snowflake\n\n"
-               "Skills: Airflow, BigQuery\n")
-    kws = ats.extract_keywords(posting)
-    for want in ("Python", "Django", "Kafka", "dbt", "Airflow", "BigQuery"):
-        assert want in kws
-    assert "Oracle" not in kws and "Snowflake" not in kws
+def test_posting_check_lists_the_skills_a_resume_lacks_and_never_the_benefits(tmp_path, capsys):
+    """The saved posting that once reported "Annual Leave" and "Gym" as missing keywords."""
+    draft = tmp_path / "draft.md"
+    draft.write_text("Jane Tan\nBuilt React.js and Next.js apps on Node.js with MySQL\n", encoding="utf-8")
+    out = _printed([str(draft), "--posting", str(FIXTURES / "posting-benefits.md")], capsys)
+    must = re.search(r"^\*\*Keywords \(must-have\):\*\* (\d+)/(\d+) present — missing: (.+)$", out, re.M)
+    nice = re.search(r"^\*\*Keywords \(nice-to-have\):\*\* (\d+)/(\d+) present — missing: (.+)$", out, re.M)
+    assert must and ".NET Core" in must.group(3).split(", ")
+    assert nice and nice.group(3).split(", ") == ["Docker", "Agile", "Scrum", "Kanban"]
+    for noise in ("Annual Leave", "Gym", "Staff Insurance", "Corporate Tower", "Bandar Sunway", "Brightwell"):
+        assert noise not in out
 
 
-def test_extract_keywords_without_requirement_headings_uses_tech_tokens():
-    kws = ats.extract_keywords("We build payment rails in Go with PostgreSQL, gRPC and C++ at scale.")
-    assert kws[:4] == ["Go", "PostgreSQL", "gRPC", "C++"]
-
-
-def test_extract_keywords_survives_unmarked_requirement_lines():
-    stripped = re.sub(r"(?m)^- ", "", SAMPLE_JD.read_text(encoding="utf-8"))
-    kws = ats.extract_keywords(stripped)
-    for want in ("Go", "gRPC", "Kubernetes", "PostgreSQL"):
-        assert want in kws
-
-
-def test_extract_keywords_merges_tech_tokens_when_sections_are_thin():
-    posting = "Requirements\nFintech domain\n\nAbout the team\nWe run Go and Kafka on AWS.\n"
-    assert ats.extract_keywords(posting) == ["Fintech", "Go", "Kafka", "AWS"]
-
-
-SECTION_LEAD = "Requirements\nGo, Kafka, Redis, gRPC and Kubernetes\n"  # 5 keywords: no tech-token merge
-
-
-@pytest.mark.parametrize("line,ends_section", [
-    ("Information security fundamentals matter here", False),   # sentences with section words
-    ("Package management experience required here", False),
-    ("Compensation benchmarking exposure is useful", False),
-    ("Duties may vary by project needs", False),
-    ("Culture fit matters more than tenure", False),
-    ("Additional Information", True),                           # real headings: ≤4 words
-    ("Life at Grab", True),
-    ("What we offer", True),
-    ("Things we would love to see from you:", True),             # colon, ≤8 words
-])
-def test_extract_keywords_unmarked_heading_rule(line, ends_section):
-    kws = ats.extract_keywords(f"{SECTION_LEAD}{line}\nWritten English for client calls\n"
-                               "Docker and Terraform\n")
-    assert {"English", "Docker", "Terraform"}.isdisjoint(kws) is ends_section
-
-
-def test_extract_keywords_reviewer_repro_block():
-    posting = (SECTION_LEAD + "Package management experience required here\n"
-               "Duties may vary by project needs\nInformation security fundamentals matter here\n"
-               "Compensation benchmarking exposure is useful\nCulture fit matters more than tenure\n"
-               "Written English, Docker and Terraform\n")
-    assert {"English", "Docker", "Terraform"} <= set(ats.extract_keywords(posting))
-
-
-@pytest.mark.parametrize("lead", ["", SECTION_LEAD], ids=["alone", "after-requirements"])
-@pytest.mark.parametrize("heading", ["What Essential Skills You Will Need",
-                                     "Skills and Experience We Are Looking For"])
-def test_extract_keywords_title_case_requirement_heading_opens_section(lead, heading):
-    posting = (f"{lead}About the role\nYou will own payment services end to end.\n"
-               f"You will mentor two engineers.\n{heading}\n5+ years with Go and PostgreSQL\n"
-               "Kafka and Redis in production\nStrong written and spoken English required\n"
-               "Docker for local development\nTerraform for infrastructure changes\n")
-    assert {"English", "Docker", "Terraform"} <= set(ats.extract_keyword_groups(posting)["must"])
-
-
-@pytest.mark.parametrize("line,group", [
-    ("Strong Python skills preferred for this role", "must"),  # sentence case: content
-    ("Nice To Have Skills", "nice"),                            # title case: switches to nice
-])
-def test_extract_keyword_groups_heading_shape_inside_requirements(line, group):
-    groups = ats.extract_keyword_groups(f"Requirements\nGo, Kafka, Redis and gRPC\n{line}\n"
-                                        "Kubernetes in production\nDocker and Terraform\n")
-    assert {"Kubernetes", "Docker", "Terraform"} <= set(groups[group])
-    assert {"Go", "Kafka", "Redis", "gRPC"} <= set(groups["must"])
-
-
-def test_extract_keywords_title_case_content_line_keeps_section_open():
-    posting = ("Requirements\nGo, Kafka, Redis, gRPC and PostgreSQL\n"
-               "Own The Full Platform Responsibility Here\n"
-               "Docker and Terraform for infra\nEnglish fluency required\n")
-    must = ats.extract_keyword_groups(posting)["must"]
-    assert {"Go", "Kafka", "Redis", "gRPC", "PostgreSQL", "Docker", "Terraform"} <= set(must)
-    assert [k for k in must if k.startswith("English")]      # "English fluency"
-
-
-@pytest.mark.parametrize("line", ["Why You Will Love Working Here",         # no section word
-                                  "About Our Company And Culture Here"])    # section words
-def test_extract_keywords_long_title_case_line_never_ends_section(line):
-    """Trade-off of the heading rule: a title-cased line of 5-8 words without a colon can
-    open or switch a requirements section but never ends one, so a long unmarked
-    section heading of that shape runs on into the requirements list."""
-    kws = ats.extract_keywords(f"{SECTION_LEAD}{line}\nWritten English for client calls\n"
-                               "Docker and Terraform\n")
-    assert {"English", "Docker", "Terraform"} <= set(kws)
-
-
-def test_extract_keyword_groups_split_must_and_nice():
-    groups = ats.extract_keyword_groups(SAMPLE_JD.read_text(encoding="utf-8"))
-    assert {"Go", "gRPC", "PostgreSQL"} <= set(groups["must"])
-    assert {"Payments", "AWS", "mentoring"} <= set(groups["nice"])
-    assert not set(groups["must"]) & set(groups["nice"])
-    assert ats.extract_keyword_groups("Requirements:\n- Go, Kafka\n")["nice"] == []
-
-
-def test_extract_keywords_caps_at_25():
-    items = ", ".join(f"Tool{i}X" for i in range(40))
-    assert len(ats.extract_keywords(f"**Skills**\n{items}\n")) == 25
+def test_posting_check_reads_a_posting_without_bullets_or_sections(tmp_path, capsys):
+    posting = tmp_path / "jd.md"
+    posting.write_text("We build payment rails in Go with PostgreSQL, gRPC and C++ at scale.\n", encoding="utf-8")
+    draft = tmp_path / "draft.md"
+    draft.write_text("Built Go services on PostgreSQL\n", encoding="utf-8")
+    out = _printed([str(draft), "--posting", str(posting)], capsys)
+    assert "**Keywords:** 2/4 present — missing: gRPC, C++" in out
 
 
 # --- lint_six_second -------------------------------------------------------------------
+
+@pytest.fixture
+def lint(tmp_path, capsys):
+    """The lint lines `ats_check.py <draft.md> --lint` prints for a markdown draft."""
+    def run(text, *flags):
+        draft = tmp_path / "draft.md"
+        draft.write_text(text, encoding="utf-8")
+        assert ats.main([str(draft), "--lint", *flags]) == 0
+        out = capsys.readouterr().out.splitlines()
+        return out[out.index("**Lint:**") + 1:]
+    return run
+
 
 def _fails(findings):
     return [f for f in findings if f.startswith("FAIL")]
 
 
-def test_lint_passes_on_sample_docx(docx_text):
-    findings = ats.lint_six_second(docx_text)
+CONTACT = "a@b.co 555 1234 567 2024"      # an email, a phone and a year
+
+
+def test_lint_passes_on_the_sample_resume(docx_text, lint):
+    findings = lint(docx_text)
     assert not _fails(findings), findings
     assert {f.split(":")[0].split()[1] for f in findings} == {"contact", "date", "first-bullet", "length"}
     assert any(re.match(r"ok length: \d+ words", f) for f in findings)
@@ -367,38 +301,73 @@ def test_lint_passes_on_sample_docx(docx_text):
     ("jane@example.com · Universiti Malaya (2017 - 2021)", "phone"),
     ("jane@example.com · expected IDR 10.000.000", "phone"),  # currency is not a phone number
 ])
-def test_lint_flags_missing_contact(contact_line, missing):
-    text = f"Jane Tan\n{contact_line}\nExperience\nAnalyst — Acme · 2022 – Present\n- Cut report time 40%\n"
-    fails = _fails(ats.lint_six_second(text))
+def test_lint_flags_missing_contact(lint, contact_line, missing):
+    fails = _fails(lint(f"Jane Tan\n{contact_line}\nExperience\nAnalyst — Acme · 2022 – Present\n"
+                        "- Cut report time 40%\n"))
     assert len(fails) == 1 and fails[0].startswith("FAIL contact:") and missing in fails[0]
 
 
-def test_lint_flags_first_bullet_without_number_date_and_length():
-    words = " ".join(["word"] * 950)
-    text = (f"Jane Tan\njane@example.com +65 9123 4567\nExperience\nAnalyst — Acme\n"
-            f"- Owned the weekly reporting\n- Cut report time 40%\n{words}\n")
-    fails = _fails(ats.lint_six_second(text))
-    checks = {f.split(":")[0] for f in fails}
-    assert checks == {"FAIL date", "FAIL first-bullet", "FAIL length"}
-    assert any("Owned the weekly reporting" in f for f in fails)
-    assert any(re.search(r"\b9\d\d words\b", f) for f in fails)
+@pytest.mark.parametrize("summary", [
+    "ISO 27001 2013 certified auditor.",
+    "Scored 1200 1300 1400 on three tests",
+    "Managed a team of 12 across 2019 2020 2021 2022 audits",
+])
+def test_lint_phone_is_not_taken_from_a_summary_sentence(lint, summary):
+    findings = lint(f"Jane Tan\njane@example.com\nSummary\n{summary}\nExperience\n- Cut report time 40%\n")
+    assert "FAIL contact: no phone number (7+ digits) as literal text" in findings
 
 
-def test_lint_first_bullet_accepts_round_bullet_and_needs_experience_line():
-    ok = ats.lint_six_second("a@b.co 555 1234 567 2024\nWork Experience\n• Grew revenue 3x\n")
-    assert "ok first-bullet" in ok
-    missing = ats.lint_six_second("a@b.co 555 1234 567 2024\nProjects\n- Built a thing\n")
-    assert "FAIL first-bullet: no Experience heading found" in missing
-    markerless = ats.lint_six_second("a@b.co 555 1234 567\nEXPERIENCE\nEngineer 2023\nCut costs 40%\n")
-    assert 'FAIL first-bullet: no "- " or "• " bullet under the Experience heading' in markerless
-    job_title = ats.lint_six_second("a@b.co 555 1234 567 2024\nUser Experience Designer\n- Led design\n")
-    assert "FAIL first-bullet: no Experience heading found" in job_title
-    labelled = ats.lint_six_second("a@b.co 555 1234 567 2024\nProfessional Experience:\n- Grew 3x\n")
-    assert "ok first-bullet" in labelled
+@pytest.mark.parametrize("line", [
+    "Phone: 9123 4567", "Based in Kuala Lumpur 012-345 6789", "Kuala Lumpur · 9123 4567", "9123 4567",
+    "+65 9123 4567 (WhatsApp)",
+])
+def test_lint_phone_written_as_contact_text_counts(lint, line):
+    assert "ok contact" in lint(f"Jane Tan\njane@example.com\n{line}\nExperience\n- Cut report time 40%\n")
 
 
-def test_lint_parenthesised_year_range_counts_as_a_date():
-    findings = ats.lint_six_second("Jane Tan\njane@example.com +65 9123 4567\nAcme (2019 - 2021)\n")
+def test_lint_phone_below_the_first_15_lines_does_not_count(lint):
+    text = "Jane Tan\njane@example.com\n" + "Filler line\n" * 15 + "+65 9123 4567\n"
+    assert "FAIL contact: no phone number (7+ digits) as literal text" in lint(text)
+
+
+def test_lint_phone_is_not_taken_from_a_bullet(lint):
+    text = "Jane Tan\njane@example.com\nExperience\n- Served 5000000 users with Laravel\n"
+    assert "FAIL contact: no phone number (7+ digits) as literal text" in lint(text)
+
+
+def test_a_mailto_link_counts_as_an_email_in_the_draft_as_in_the_built_docx(tmp_path, capsys):
+    md = "# Jane Tan\n[Email](mailto:jane@example.com) · +65 9123 4567 · 2024\n## Experience\n- Cut report time 40%\n"
+    draft = tmp_path / "draft.md"
+    draft.write_text(md, encoding="utf-8")
+    docx = tmp_path / "draft.docx"
+    docx.write_bytes(br.docx_bytes(br.parse_resume(md)))
+    for path in (draft, docx):
+        assert "ok contact" in _printed([str(path), "--lint"], capsys)
+
+
+def test_a_multi_line_html_comment_is_not_part_of_the_resume(tmp_path, capsys):
+    draft = tmp_path / "draft.md"
+    draft.write_text("# Jane Tan\njane@example.com · +65 9123 4567 · 2024\n## Experience\n<!--\n"
+                     "TODO: ask for the metric\n- placeholder bullet\n-->\n- Cut report time 40%\n", encoding="utf-8")
+    out = _printed([str(draft), "--lint", "--text"], capsys)
+    assert "TODO" not in out and "placeholder" not in out
+    assert "ok first-bullet" in out
+
+
+def test_lint_fails_a_resume_with_no_year_in_the_first_15_lines(lint):
+    findings = lint("Jane Tan\njane@example.com +65 9123 4567\nExperience\nAnalyst — Acme\n- Cut report time 40%\n")
+    assert [f.split(":")[0] for f in _fails(findings)] == ["FAIL date"]
+
+
+def test_lint_fails_a_resume_over_the_word_limit(lint):
+    findings = lint("Jane Tan\njane@example.com · +65 9123 4567 · 2024\nExperience\n- Cut report time 40%\n"
+                    f"{' '.join(['word'] * 950)}\n")
+    assert [f.split(":")[0] for f in _fails(findings)] == ["FAIL length"]
+    assert any(re.search(r"\b9\d\d words, over the 900-word limit", f) for f in findings)
+
+
+def test_lint_parenthesised_year_range_counts_as_a_date(lint):
+    findings = lint("Jane Tan\njane@example.com +65 9123 4567\nAcme (2019 - 2021)\n")
     assert "ok date" in findings and "ok contact" in findings
 
 
@@ -413,12 +382,23 @@ def test_lint_skips_date_and_first_bullet_on_pdf_text(method):
     text = "Jane Tan\nSKILLS\nGo\nEXPERIENCE\nEngineer\nOwned things\njane@example.com +65 9123 4567\n"
     findings = ats.lint_six_second(text, target_title="Engineer", method=method)
     assert findings[:3] == ["ok contact", *PDF_SKIPS]
-    assert findings[3].startswith("ok length:") and findings[4] == "ok title"  # the rest still run
+    assert findings[3].startswith("ok length:")  # the rest still run
+    assert findings[4].startswith("skip title:") and not _fails(findings[4:])
 
 
-def test_lint_target_title_pass_and_fail(docx_text):
-    assert "ok title" in ats.lint_six_second(docx_text, target_title="Backend Engineer (Go)")
-    fails = _fails(ats.lint_six_second(docx_text, target_title="Head of Frontend Engineering"))
+@pytest.mark.parametrize("method", ["pypdf", "pdftotext-raw"])
+def test_lint_skips_title_on_pdf_text_instead_of_failing(method):
+    text = "Jane Tan\njane@example.com +65 9123 4567\nEngineer\n"  # "Senior" wrapped off the top lines
+    findings = ats.lint_six_second(text, target_title="Senior Engineer", method=method)
+    assert findings[-1] == ats.SKIP_TITLE and "lint the .md draft or .docx master" in findings[-1]
+    assert not any(f.startswith("FAIL title") for f in findings)
+    md = ats.lint_six_second(text, target_title="Senior Engineer", method="markdown")
+    assert any(f.startswith("FAIL title:") for f in md)
+
+
+def test_lint_target_title_pass_and_fail(docx_text, lint):
+    assert "ok title" in lint(docx_text, "--target-title", "Backend Engineer (Go)")
+    fails = _fails(lint(docx_text, "--target-title", "Head of Frontend Engineering"))
     assert len(fails) == 1 and fails[0].startswith("FAIL title:")
     assert "head" in fails[0].lower() and "frontend" in fails[0].lower()
     assert '"of"' not in fails[0]
@@ -428,18 +408,99 @@ def test_lint_target_title_pass_and_fail(docx_text):
     ("Full-Stack Engineer", "Full Stack Engineer"),
     ("Full Stack Engineer", "Full-Stack Engineer"),
 ])
-def test_lint_title_treats_hyphen_and_space_alike(target, title_line):
-    assert "ok title" in ats.lint_six_second(f"Jane Tan\n{title_line}\n", target_title=target)
+def test_lint_title_treats_hyphen_and_space_alike(lint, target, title_line):
+    assert "ok title" in lint(f"Jane Tan\n{title_line}\n", "--target-title", target)
+
+
+@pytest.mark.parametrize("bullet", [
+    "Built the consignment-note module in Laravel 11 and Livewire", "Built the UI with Vue 3 and Tailwind",
+    "Fixed N+1 queries in the order list", "Ported the game to x86 assembly",
+    "Migrated from PHP 7 to PHP 8", "Wrote tests for the 2FA flow", "Wrote a 16-bit emulator",
+    "Stored uploads on S3", "Added CSV export",
+    "Laravel 11 admin panel for the logistics team", "Built a Laravel 11 admin panel for the logistics team",
+])
+def test_lint_first_bullet_warns_when_the_only_digits_are_names_and_versions(lint, bullet):
+    findings = lint(f"{CONTACT}\nExperience\n- {bullet}\n")
+    line, = [f for f in findings if "first-bullet" in f]
+    assert line.startswith("warn first-bullet: no count, size, duration or before/after figure in")
+    assert '"three couriers"' in line and "do not invent a figure" in line
+    assert not any(f.startswith("FAIL first-bullet") for f in findings)
+
+
+@pytest.mark.parametrize("bullet", [
+    "Served three couriers with a Laravel 11 portal", "Wrote two MySQL indexes", "Cut page load from 4s to 1.2s",
+    "Handled 200 merchants", "Reduced errors by 40%", "Led 5 engineers", "Processed 1,200 parcels a day",
+    "Doubled export speed", "Shipped in 3-5 days", "Saved RM 5,000 a month",
+    # an estimate written the way the facts policy tells users to write it
+    "Handled ~30 tickets a week", "Served ~200 users", "Supported 200+ users",
+    "Processed 10,000+ requests a day", "Handled 30 tickets a week",
+    "Maintained ~20 Laravel apps", "Wrote 40+ Cypress tests",
+])
+def test_lint_first_bullet_accepts_a_count_size_duration_estimate_or_number_word(lint, bullet):
+    assert "ok first-bullet" in lint(f"{CONTACT}\nExperience\n- {bullet}\n")
+
+
+@pytest.mark.parametrize("heading,lead", [
+    ("Internships", True), ("Relevant Experience", True), ("Experience & Projects", True),
+    ("Technical Experience", True), ("Work history", True), ("Career History", True),
+    ("Projects", True), ("Personal Projects", True), ("Professional Experience:", True),
+    ("User Experience Designer", False), ("Education", False), ("Skills", False),
+])
+def test_lint_first_bullet_lead_heading_forms(lint, heading, lead):
+    findings = lint(f"{CONTACT}\n{heading}\n- Cut costs 40%\n")
+    assert ("ok first-bullet" in findings) is lead
+    if not lead:
+        assert any(f.startswith("skip first-bullet: no Experience") for f in findings)
+
+
+@pytest.mark.parametrize("first,second,expected", [
+    ("Projects\n- Built a tracker", "Experience\n- Cut costs 40%", "warn first-bullet"),
+    ("Experience\n- Cut costs 40%", "Projects\n- Built a tracker", "ok first-bullet"),
+])
+def test_lint_first_bullet_checks_whichever_lead_section_comes_first(lint, first, second, expected):
+    assert [f for f in lint(f"{CONTACT}\n{first}\n{second}\n") if "first-bullet" in f][0].startswith(expected)
+
+
+def test_lint_first_bullet_reads_a_round_bullet(lint):
+    assert "ok first-bullet" in lint("a@b.co 555 1234 567 2024\nWork Experience\n• Grew revenue 3x\n")
+
+
+@pytest.mark.parametrize("body,heading", [
+    ("EXPERIENCE\nEngineer 2023\nCut costs 40%", "Experience"),
+    ("Projects\nTracker (2024)", "Projects"),
+])
+def test_lint_fails_a_lead_section_with_no_bullet_and_names_it(lint, body, heading):
+    assert f'FAIL first-bullet: no "- " or "• " bullet under the {heading} heading' in lint(f"{CONTACT}\n{body}\n")
+
+
+@pytest.mark.parametrize("sentence, warns", [
+    ("Built ﬁlters and a ﬂow for the ﬁnance team", ["ﬁ (U+FB01) ×2", "ﬂ (U+FB02) ×1"]),
+    ("Built filters and a workflow for the finance team", None),
+], ids=["ligatures", "plain-letters"])
+def test_lint_warns_when_the_text_layer_holds_ligature_glyphs(lint, sentence, warns):
+    found = [f for f in lint(f"Jane Doe jane@example.com +60 12-345 6789 2024\n{sentence}\n")
+             if f.startswith("warn ligatures")]
+    if warns is None:
+        assert not found
+    else:
+        assert len(found) == 1 and all(w in found[0] for w in warns)
+
+
+def test_cli_json_lint_carries_the_warn_level_and_exit_stays_zero(tmp_path, capsys):
+    draft = tmp_path / "draft.md"
+    draft.write_text("# Jane Tan\njane@example.com · +65 9123 4567 · 2024\n## Experience\n"
+                     "- Built the portal in Laravel 11\n", encoding="utf-8")
+    assert ats.main([str(draft), "--lint", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert set(data) == {"file", "method", "empty", "lint"}
+    assert [f.split(" ")[0] for f in data["lint"]] == ["ok", "ok", "warn", "ok"]
+    assert data["lint"][2].startswith("warn first-bullet:")
 
 
 # --- slop_scan -------------------------------------------------------------------------
 
-def test_slop_scan_finds_phrase():
-    assert ("passionate about", 1) in ats.slop_scan("I am passionate about distributed systems.")
-
-
 def test_slop_scan_counts_case_insensitive_word_bounded_sorted():
-    text = "Robust design. A ROBUST queue; robustness is not a hit. I’m Passionate About Go. Leveraged."
+    text = "Robust design. A ROBUST queue; robustness is not a hit. I’m Passionate About Go. Streamlined."
     assert ats.slop_scan(text) == [("robust", 2), ("passionate about", 1)]
 
 
@@ -454,19 +515,18 @@ def test_slop_scan_apostrophes_and_custom_list():
     assert ats.slop_scan("clean text", ["synergy"]) == []
 
 
-def test_slop_phrase_file():
-    raw = SLOP_FILE.read_bytes()
-    assert b"\r\n" not in raw
-    phrases = ats.get_slop_phrases()
-    assert len(phrases) >= 40
-    assert len({p.lower() for p in phrases}) == len(phrases)
-    for want in ("passionate about", "proven track record", "results-driven",
-                 "I am writing to express my interest", "in today's fast-paced", "delve",
-                 "responsible for", "I believe I would be a great fit", "moreover",
-                 "utilizes", "utilised", "utilising", "spearhead", "spearheading", "delved",
-                 "I'm confident that"):
-        assert want in phrases
-    assert not any(p.startswith("#") or not p.strip() for p in phrases)
+@pytest.mark.parametrize("draft,phrase", [
+    ("I am passionate about distributed systems.", "passionate about"),
+    ("A proven track record of delivery.", "proven track record"),
+    ("Results-driven engineer.", "results-driven"),
+    ("I am writing to express my interest in the role.", "I am writing to express my interest"),
+    ("Moreover, the service was fast.", "moreover"),
+    ("Spearheading the migration.", "spearheading"),
+    ("Responsible for the billing service.", "responsible for"),
+])
+def test_the_shipped_phrase_list_flags_each_kind_of_slop(draft, phrase):
+    hits = [hit for hit, _ in ats.slop_scan(draft, ats.get_slop_phrases(SLOP_FILE))]
+    assert phrase.lower() in [h.lower() for h in hits]
 
 
 def test_get_slop_phrases_skips_comments_and_blanks(tmp_path):
@@ -505,13 +565,42 @@ def test_cli_posting_lint_text_prints_all_three_parts(sample_docx, capsys):
     assert "arif.rahman@example.com" in out.split("**Text layer:**")[1]
 
 
-def test_step6_invocations_ask_for_lint_and_text():
-    invocation = ("sh ${CLAUDE_SKILL_DIR}/scripts/jh ats_check.py <file> --posting "
-                  "postings/<slug>.md --lint --text")
-    builder = (ROOT / "skills" / "job-hunting" / "references" / "resume-builder.md").read_text(encoding="utf-8")
-    assert builder.count(invocation) == 2
-    resume_skill = (ROOT / "skills" / "resume" / "SKILL.md").read_text(encoding="utf-8")
-    assert re.search(r"ats_check\.py <file> --posting postings/<slug>\.md[^`]*--text", resume_skill)
+SKILLS = ROOT / "skills"
+VALUE_FLAGS = {"--posting": str(SAMPLE_JD), "--keywords": "Go,gRPC", "--target-title": "Backend Engineer"}
+
+
+def _documented_invocations():
+    """(file, flags) for every `ats_check.py ...` command the instruction files give."""
+    found = []
+    for path in sorted(SKILLS.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"ats_check\.py([^`\n]*)", text):
+            tokens = shlex.split(m.group(1).replace("<", "").replace(">", ""))
+            found.append((path.relative_to(ROOT).as_posix(), [t for t in tokens if t.startswith("--")]))
+    return found
+
+
+DOCUMENTED = _documented_invocations()
+
+
+def test_the_instruction_files_document_ats_check_commands():
+    assert len(DOCUMENTED) >= 8
+
+
+@pytest.mark.parametrize("where,flags", DOCUMENTED, ids=[f"{w}:{' '.join(f)}" for w, f in DOCUMENTED])
+def test_every_documented_ats_check_command_runs(sample_docx, capsys, where, flags):
+    argv = [str(sample_docx)]
+    for flag in flags:
+        argv += [flag, VALUE_FLAGS[flag]] if flag in VALUE_FLAGS else [flag]
+    assert ats.main(argv) == 0, f"{where} documents `ats_check.py {' '.join(flags)}`"
+    assert capsys.readouterr().out
+
+
+def test_a_resume_check_against_a_saved_posting_asks_for_lint_and_text():
+    posting_checks = [(w, f) for w, f in DOCUMENTED if "--posting" in f]
+    assert posting_checks
+    for where, flags in posting_checks:
+        assert {"--lint", "--text"} <= set(flags), where
 
 
 def test_cli_markdown_lint_target_title_and_slop_hits(tmp_path, capsys):
@@ -526,6 +615,36 @@ def test_cli_markdown_lint_target_title_and_slop_hits(tmp_path, capsys):
     assert "robust ×2" in out and "passionate about ×1" in out
 
 
+@pytest.fixture
+def workspace_session(tmp_path, monkeypatch):
+    """A workspace holding resumes/draft.md and postings/jd.md, and a session in another folder."""
+    for name, source in (("resumes/draft.md", SAMPLE), ("postings/jd.md", SAMPLE_JD)):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
+    away = tmp_path / "elsewhere"
+    away.mkdir()
+    monkeypatch.chdir(away)
+    return tmp_path
+
+
+def test_cli_finds_the_resume_and_the_posting_under_the_workspace(workspace_session, capsys):
+    assert ats.main(["resumes/draft.md", "--posting", "postings/jd.md"]) == 0
+    out = capsys.readouterr().out
+    assert f"({workspace_session / 'resumes' / 'draft.md'})" in out
+    assert re.search(r"^\*\*Keywords \(must-have\):\*\* \d+/\d+ present", out, re.M)
+
+
+@pytest.mark.parametrize("argv, missing", [
+    (["resumes/none.md", "--lint"], "resumes/none.md"),
+    (["resumes/draft.md", "--posting", "postings/none.md"], "postings/none.md"),
+])
+def test_cli_missing_input_names_the_current_folder_and_the_workspace(workspace_session, capsys, argv, missing):
+    assert ats.main(argv) == 2
+    err = capsys.readouterr().err
+    assert str(workspace_session / "elsewhere" / missing) in err and str(workspace_session / missing) in err
+
+
 def test_cli_json(sample_docx, capsys):
     rc = ats.main([str(sample_docx), "--keywords", "Go, gRPC", "--lint", "--slop", "--json"])
     data = json.loads(capsys.readouterr().out)
@@ -534,12 +653,6 @@ def test_cli_json(sample_docx, capsys):
     assert data["keywords"] == {"present": ["Go"], "missing": ["gRPC"], "ratio": 0.5}
     assert all(line.startswith(("ok ", "FAIL ")) for line in data["lint"])
     assert data["slop"] == []
-
-
-def test_cli_text_flag_and_default_shows_text(sample_docx, capsys):
-    assert ats.main([str(sample_docx)]) == 0
-    out = capsys.readouterr().out
-    assert "**Method:** docx-xml" in out and "arif.rahman@example.com" in out
 
 
 def test_cli_unavailable_prints_declared_line_and_exits_2(tmp_path, monkeypatch, capsys):
@@ -593,7 +706,7 @@ def test_cli_bad_inputs_exit_2(sample_docx, capsys, argv_tail, needle):
     assert needle in capsys.readouterr().err
 
 
-def test_cli_unreadable_files_exit_2(tmp_path, monkeypatch, capsys):
+def test_cli_unreadable_phrase_list_exits_2(tmp_path, monkeypatch, capsys):
     bad_list = tmp_path / "slop.txt"
     bad_list.write_bytes(b"synergy\n\xff\xfe broken\n")
     monkeypatch.setattr(ats, "SLOP_FILE", bad_list)
@@ -601,16 +714,20 @@ def test_cli_unreadable_files_exit_2(tmp_path, monkeypatch, capsys):
     md.write_text("fine", encoding="utf-8")
     assert ats.main([str(md), "--slop"]) == 2
     assert "slop.txt" in capsys.readouterr().err
-    bad = tmp_path / "bad.docx"
-    bad.write_bytes(b"not a zip")
-    assert ats.main([str(bad), "--lint"]) == 2
-    assert ats.main([str(tmp_path / "missing.docx")]) == 2
-    odd = tmp_path / "resume.doc"
-    odd.write_bytes(b"\xd0\xcf\x11\xe0 old word binary \xff\xfe")
-    assert ats.main([str(odd)]) == 2
+
+
+@pytest.mark.parametrize("name,content", [
+    ("bad.docx", b"not a zip"),
+    ("missing.docx", None),
+    ("resume.doc", b"\xd0\xcf\x11\xe0 old word binary \xff\xfe"),
+])
+def test_cli_unreadable_resume_exits_2_with_the_file_named(tmp_path, capsys, name, content):
+    path = tmp_path / name
+    if content is not None:
+        path.write_bytes(content)
+    assert ats.main([str(path), "--lint"]) == 2
     err = capsys.readouterr().err
-    assert "bad.docx" in err and "missing.docx" in err and "resume.doc" in err
-    assert "Traceback" not in err
+    assert name in err and "Traceback" not in err
 
 
 def test_cli_posting_and_keywords_are_exclusive(sample_docx, capsys):

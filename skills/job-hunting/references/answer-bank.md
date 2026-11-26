@@ -30,7 +30,8 @@ gaps, with options to pick:
 | Why leaving (current/last role) | one forward-looking, true sentence | no |
 | Relocation | profile §3 Open to relocation | yes |
 | Years in each tool / skill | profile §5 dated roles that used it; overlaps count once | no |
-| STAR stories | at least three titles, one line each, from profile §5 | no |
+| STAR stories | at least three titles, one line each, from profile §5 (jobs and projects) | no |
+| Project walk-throughs | one per project, practice or tool the resume leans on, from its profile §5 block: the problem; one decision and its trade-off; what went wrong and how it was caught, or for a routine one check or correction (`facts-policy.md` §4) — add the section in place when `answers.md` lacks it | no |
 | Essay prompts | "greatest achievement", "why you" — built from the STAR titles | — |
 | References | names and permission (`post-offer.md` §5) | no |
 
@@ -58,11 +59,11 @@ market sources in `markets/<cc>.md` — never from memory.
 
 ## 4. Knockout questions — answer honestly
 
-ATS systems rank rather than auto-reject on keywords (92% of surveyed
-recruiters configure no content-based auto-reject), but knockout questions
-— work pass, location, years, licence, notice — do reject
-(Hiration/Huntr). A false "yes" clears the form and fails at the screen or
-the background check.
+Screening starts with knockout questions and hard requirements — work pass,
+location, years, licence, notice — which do reject; keyword matching mostly
+ranks (`application-guide.md` Tailoring & screening; how it is run this
+year: `market.md` §4). A false "yes" clears the form and fails at the
+screen or the background check.
 
 - The honest answer is a knockout → skip the posting (`jd-match.md`), or,
   where the form allows detail, give the true fact and the real
@@ -79,11 +80,13 @@ the background check.
 
 ## 5. Form mechanics
 
+Portals change: treat each row as a habit to confirm on the live form.
+
 | Form | What to do |
 |---|---|
 | Workday | Expect an account per employer. The resume parse pre-fills fields — check every parsed title and date against the profile before saving. Paste answers as plain text. |
-| Greenhouse / Lever | One page; custom questions follow the standard fields. Optional fields stay optional; voluntary demographic questions are the user's call. |
-| JobStreet (MY / SG) | The expected-salary field takes **one number**: set it near the bottom of the true range so band-matching does not exclude the user; add "(negotiable)" where free text allows; leave it blank when optional and the user prefers (`markets/my.md`). seekAI ranks applicants on resume + JD + the employer's past behaviour, and profile completeness feeds its approachability signal — keep the profile complete (`profile-optimizer.md`). |
+| Greenhouse / Lever | Custom questions follow the standard fields. Optional fields stay optional; voluntary demographic questions are the user's call. |
+| JobStreet (MY / SG) | The expected-salary field takes **one number**: set it near the bottom of the true range so band-matching does not exclude the user; add "(negotiable)" where free text allows; leave it blank when optional and the user prefers (`markets/my.md`). Ranking and profile-completeness signals: `markets/<cc>.md` §1, with its date; keep the profile complete (`profile-optimizer.md`). |
 | MyCareersFuture | `sh ${CLAUDE_SKILL_DIR}/scripts/jh fetch_posting.py <url> --save` writes the employer's questions to `screening_questions:` in the posting's frontmatter — answer each from `answers.md`, in order, before applying. The posted min/max band sanity-checks the salary number. |
 | LinkedIn Easy Apply | Prefer the direct posting (`sourcing.md` §4); if Easy Apply is the only route, reuse the same answers. |
 

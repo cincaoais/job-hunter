@@ -18,17 +18,18 @@ same response must still ask for the current text and cover the settings in
   screenshots. A profile §7 note like "LinkedIn: up to date" is a status,
   not the content — ask for the text anyway.
 - **Target keywords** — from profile §2 (search keywords, stack, target
-  seniority). The optimizer's one job: make the user findable for exactly
-  those terms.
+  seniority) plus the demand-table terms in `market.md` §1 that the profile
+  supports (the resume's rule, `resume-builder.md` step 1). The optimizer's
+  one job: make the user findable for exactly those terms.
 - **Visibility constraints** — actively looking (loud signals on) vs
   passively open (quiet settings); discretion needed from the current
   employer?
 
-## 2. LinkedIn (SEA's mid-senior sourcing channel)
+## 2. LinkedIn
 
 - **Headline** — keyword-first, not title-only: role + stack + domain
-  ("Backend Engineer · Go, PostgreSQL, AWS · Payments") — recruiter search
-  weighs the headline hardest. State the truthful level or a truthful
+  ("Backend Engineer · Go, PostgreSQL, AWS · Payments") — findability
+  starts with the terms in the headline. State the truthful level or a truthful
   target ("Backend Engineer targeting senior roles"), never an unearned
   title.
 - **About** — the first 2–3 lines carry the hook (they show before "see
@@ -42,7 +43,8 @@ same response must still ask for the current text and cover the settings in
   recruiter filters use them.
 - SEA note (`markets/<cc>.md` §1): LinkedIn skews mid-senior, sourcing, and
   referral paths — optimize to be found and vetted; JobStreet stays the
-  volume apply channel.
+  volume apply channel, and for junior or local IC roles it comes first:
+  finish §3 before polishing LinkedIn.
 
 ## 3. JobStreet (SEA's volume channel)
 
@@ -59,7 +61,12 @@ Show every change as before → after pairs (jd-match style) with a one-line
 reason tied to recruiter search. Finish with the findability test: "a
 recruiter searches [top §2 keyword] + [city] — what on this profile
 matches?" Record updates in profile §7 (materials) and new preferences in
-profile §10 Notes, then the closing step for the storage mode (SKILL.md).
+profile §10 Notes, then the closing step (SKILL.md).
+
+A GitHub or portfolio link in profile §7 gets the same review: each project
+the resume names opens signed out, its README says what it does, how to run
+it and the user's part, and those repositories are pinned. A link that fails
+comes off the resume (`resume-builder.md` Resume rules).
 
 Keyword-rich never means title-inflated — no unearned "Senior", no skill
 the user couldn't back in a screening call (`facts-policy.md`).

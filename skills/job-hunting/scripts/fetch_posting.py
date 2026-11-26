@@ -59,6 +59,10 @@ BLOCK_MARKERS = ("cf-chl", "cf-challenge", "just a moment", "prove your humanity
 BROWSER_BLOCK_MARKERS = BLOCK_MARKERS + (
     "humans only", "prove you are human", "verify you are human", "are you a robot")
 BROWSER_MARKER_SPAN = 2000  # a challenge states itself at the top of the page
+# Title words of LinkedIn's login and sign-up wall, in English and Malay; a real
+# posting page is titled "<company> hiring <role> ...".
+LOGIN_WALL_TITLES = ("sign in", "sign up", "log in", "login", "log masuk", "daftar masuk",
+                     "join linkedin")
 
 FRONTMATTER_KEYS = ("source", "url", "company", "title", "location", "salary",
                     "posted", "fetched", "screening_questions")
@@ -71,7 +75,9 @@ BOARD_DEFAULT_COUNTRY = {"jobstreet": "MY", "linkedin": "MY", "mcf": "SG"}
 _JOBSTREET_RE = re.compile(r"jobstreet\.com(?:\.[a-z]{2})?/(?:[\w.-]+/)*job/(\d+)", re.I)
 # The slug form ends in the id ("...-at-grab-4455634411"), the short form is
 # just the id; both are the trailing digits of the path segment.
-_LINKEDIN_RE = re.compile(r"linkedin\.com/jobs/view/[^/?#]*?(\d{6,})(?:[/?#]|$)", re.I)
+# A browser URL on a results page carries the open job as `currentJobId=`.
+_LINKEDIN_RE = re.compile(
+    r"linkedin\.com/jobs/(?:view/[^/?#]*?|[^?#]*\?(?:[^#]*&)?currentJobId=)(\d{6,})(?:[/?&#]|$)", re.I)
 _MCF_RE = re.compile(r"mycareersfuture\.gov\.sg/job/.*([0-9a-f]{32})", re.I)
 
 _BARE_ID_RE = re.compile(r"^\d{5,}$")
@@ -190,6 +196,13 @@ def looks_blocked(status: int, body) -> bool:
         return True
     low = _as_text(body)[:200_000].lower()
     return any(marker in low for marker in BLOCK_MARKERS)
+
+
+def is_login_wall(url: str, title: str) -> bool:
+    """True when a linkedin.com page is titled as its login or sign-up wall."""
+    low = (title or "").lower()
+    return ("linkedin.com" in _host(url) and "hiring" not in low
+            and any(marker in low for marker in LOGIN_WALL_TITLES))
 
 
 def fetch_html(url: str, *, get=None) -> tuple[int, str]:
@@ -353,6 +366,8 @@ def fetch(target: str, *, get=None, detail_fetch=None) -> tuple[dict | None, str
     # a posting: never let its text through as a job description.
     if blocked and len(extracted["text"]) < MIN_GENERIC_TEXT:
         return None, "blocked"
+    if is_login_wall(url, extracted["title"]):
+        return None, "blocked"
     if not extracted["text"]:
         if blocked:
             return None, "blocked"
@@ -413,16 +428,27 @@ def render_posting(job: dict) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-_URL_LINE_RE = re.compile(r"^url:\s*(.*?)\s*$", re.M)
+# [ \t] not \s: an empty `url:` must not read the next line as its value.
+_URL_LINE_RE = re.compile(r"^url:[ \t]*(.*?)[ \t]*$", re.M)
+
+
+def _saved_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _saved_url(path: Path) -> str:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    m = _URL_LINE_RE.search(text.split("\n---", 1)[0])
+    m = _URL_LINE_RE.search(_saved_text(path).split("\n---", 1)[0])
     return (m.group(1).strip().strip('"').strip("'") if m else "")
+
+
+def _is_same_posting(path: Path, url: str, description: str) -> bool:
+    """Same url; a posting with no url is the same only when its text is too."""
+    if _saved_url(path) != url:
+        return False
+    return bool(url) or _saved_text(path).partition("\n## Description")[2].strip() == description
 
 
 def posting_slug(job: dict) -> str:
@@ -437,16 +463,18 @@ def save(job: dict, *, ws: Path | None = None) -> Path:
 
     Re-fetching the same url overwrites its file, so a posting never piles up
     duplicates, while two different jobs with the same company and title get
-    their own files.
+    their own files. A pasted posting has no url, so identical text overwrites
+    and different text gets its own file.
     """
     root = (ws or workspace_dir()) / "postings"
     root.mkdir(parents=True, exist_ok=True)
     slug = posting_slug(job)
     url = str((job or {}).get("url") or "").strip()
     body = render_posting(job)
+    description = str((job or {}).get("description_md") or (job or {}).get("text") or "").strip()
     for n in itertools.count(1):
         path = root / (f"{slug}.md" if n == 1 else f"{slug}-{n}.md")
-        if path.exists() and _saved_url(path) != url:
+        if path.exists() and not _is_same_posting(path, url, description):
             continue
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(body)

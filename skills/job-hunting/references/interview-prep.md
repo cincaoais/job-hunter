@@ -26,6 +26,10 @@ screen, due Friday — right?" — and ask only for what it lacks:
 Older than 30 days → refresh its news section via
 `/job-hunter:interview company <name>` before prep. No dossier → offer one.
 
+No pipeline row yet → add one first (`tracker.py add --company "<X>" --role
+"<Y>" --stage interview --next "<round>" --due <date>`): `interview.py new`
+refuses without one. Practice only: `interview-coach.md` Save step.
+
 Create the pack, then fill its sections in place:
 
 `sh ${CLAUDE_SKILL_DIR}/scripts/jh interview.py new --kind prep --company "<X>" --role "<Y>" --round-type <type> [--round N] --date <interview date>`
@@ -86,7 +90,8 @@ Map each likely question's theme to a story in `answers.md` (each carries
   pressure, initiative — whatever the posting says.
 - Every gap (no story, or weak) gets one next step: draw a real event out
   of profile §5 by asking (`facts-policy.md` §2), or, with no real event,
-  `soft-skills-coach.md`. Never script a story.
+  `soft-skills-coach.md` (a row in the profile §9 Growth plan). Never
+  script a story.
 
 ## Question banks
 
@@ -104,12 +109,17 @@ optional.
 "tell me about a time you [requirement]". Client-facing finance gets "pitch
 this product to a hesitant client", "explain [concept] to a layperson",
 "how do you handle rejection", plus light market awareness. Tech gets the
-stack's core loop plus a debugging or design story. Build the list from the
-JD, not from a generic bank.
+stack's core loop — built from the posting's required stack and the terms
+beside it in `market.md` §1 — plus a debugging or design story. Build the
+list from the JD, not from a generic bank.
+**How you work** — the tools and workflows the user uses and what they check
+by hand (profile §4 `How I work`; the practices `market.md` §4 says employers
+ask about); only what they can explain at length.
 
 **Curveballs & personal questions (SEA reality)** — age, marital status,
 family plans, race, and religion still get asked at local firms in MY and
-much of SEA. Prep a
+much of SEA (a practitioner norm; no official source, `markets/my.md` §10).
+Prep a
 calm one-line answer plus pivot ("Single, and fully mobile for this role —
 on the job itself…"). Declining gracefully is legitimate; note it may cost
 rapport at traditional firms, and let the user pick their comfort level. An
@@ -151,9 +161,10 @@ plus a live search).
 2. **Debrief within 24 hours** — `interview-debrief.md`: questions asked,
    answers that wobbled, promises made, interviewer names. This feeds the
    next round's mock.
-3. **Silence** — follow up at the stated timeline + 2–3 working days
-   (or ~1 week if none was given). One polite nudge, then keep the
-   pipeline moving — never park the search on one company.
+3. **Silence** — after an interview, follow up at the stated timeline + 2–3
+   working days (or ~1 week if none was given). One polite nudge, then keep
+   the pipeline moving — never park the search on one company. (An
+   `applied` row's nudge: `pipeline.md` §2.)
 4. **Advanced** — ask what the next round covers; set the stage change and
    `sh ${CLAUDE_SKILL_DIR}/scripts/jh interview.py outcome --company "<X>" --role "<Y>" --outcome advanced`;
    re-run the dossier's themes and a targeted mock

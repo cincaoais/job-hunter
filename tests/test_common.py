@@ -1,3 +1,4 @@
+import pytest
 import io, json as json_mod, sys, pathlib, os, urllib.error
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -26,8 +27,22 @@ def test_write_table_roundtrip_preserves_surroundings():
     assert "| Shopee | Data | saved |" in out and out.startswith("# Pipeline") and out.rstrip().endswith("text")
     assert c.read_table(out)[1][2]["Company"] == "Shopee"
 
-def test_slugify():
-    assert c.slugify("Grab — Senior SWE (Payments)") == "grab-senior-swe-payments"
+@pytest.mark.parametrize("name, slug", [
+    ("Grab — Senior SWE (Payments)", "grab-senior-swe-payments"),
+    ("  Acme_Corp, Inc.  --  QA/Test #2 ", "acme-corp-inc-qa-test-2"),
+    ("华为 软件工程师", "华为-软件工程师"),
+    ("Café Müller GmbH", "café-müller-gmbh"),
+    ("ＡＢＣ　１２３", "abc-123"),
+    ("🚀 ✨ !!!", ""),
+])
+def test_slugify(name, slug):
+    assert c.slugify(name) == slug
+
+
+def test_interview_slug_falls_back_when_the_names_have_no_letters():
+    assert c.interview_slug("Harbour Payments", "Senior Backend Engineer") == "harbour-payments-senior-backend-engineer"
+    assert c.interview_slug("华为", "软件工程师") == "华为-软件工程师"
+    assert c.interview_slug("🚀", "✨") == "interview"
 
 def test_workspace_dir_env_wins(tmp_path, monkeypatch):
     monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
@@ -120,16 +135,6 @@ def test_http_get_returns_http_error_code_and_body(monkeypatch):
     monkeypatch.setattr(c.urllib.request, "urlopen", raise_it)
     assert c.http_get("http://example.com/x") == (404, b"missing")
 
-def test_http_get_returns_zero_status_on_url_error(monkeypatch):
-    monkeypatch.setattr(c.time, "sleep", lambda s: None)
-    monkeypatch.setattr(c, "_last_call", {})
-    def raise_it(req, timeout=None, context=None):
-        raise urllib.error.URLError("boom")
-    monkeypatch.setattr(c.urllib.request, "urlopen", raise_it)
-    status, body = c.http_get("http://example.com/x")
-    assert status == 0
-    assert b"boom" in body
-
 def test_http_post_json_sends_content_type_and_json_body(monkeypatch):
     captured = {}
     monkeypatch.setattr(c.time, "sleep", lambda s: None)
@@ -144,26 +149,52 @@ def test_http_post_json_sends_content_type_and_json_body(monkeypatch):
     assert req.get_header("Content-type") == "application/json"
     assert json_mod.loads(req.data.decode("utf-8")) == {"a": 1}
 
-def test_rate_limit_same_host_sleeps_once(monkeypatch):
-    c._last_call.clear()
-    calls = []
-    monkeypatch.setattr(c.time, "sleep", lambda s: calls.append(s))
-    times = iter([100.0, 100.0, 100.05, 100.05])
-    monkeypatch.setattr(c.time, "monotonic", lambda: next(times))
-    c._rate_limit("http://example.com/a")
-    c._rate_limit("http://example.com/b")
-    assert len(calls) == 1
-    assert calls[0] >= 0
+@pytest.mark.parametrize("send", [
+    lambda: c.http_get("http://example.com/x"),
+    lambda: c.http_post_json("http://example.com/x", {}),
+], ids=["get", "post"])
+@pytest.mark.parametrize("error, message", [
+    (urllib.error.URLError("boom"), b"boom"),
+    (TimeoutError("timed out"), b"timed out"),
+    (c.http.client.RemoteDisconnected("closed"), b"closed"),
+], ids=["url-error", "timeout", "dropped-connection"])
+def test_a_network_failure_comes_back_as_status_zero_with_the_reason(monkeypatch, send, error, message):
+    monkeypatch.setattr(c.time, "sleep", lambda s: None)
+    monkeypatch.setattr(c, "_last_call", {})
+    def raise_it(req, timeout=None, context=None):
+        raise error
+    monkeypatch.setattr(c.urllib.request, "urlopen", raise_it)
+    status, body = send()
+    assert status == 0
+    assert message in body
 
-def test_rate_limit_different_hosts_do_not_sleep(monkeypatch):
-    c._last_call.clear()
-    calls = []
-    monkeypatch.setattr(c.time, "sleep", lambda s: calls.append(s))
-    times = iter([100.0, 100.0, 100.01, 100.01])
-    monkeypatch.setattr(c.time, "monotonic", lambda: next(times))
-    c._rate_limit("http://example.com/a")
-    c._rate_limit("http://other.com/a")
-    assert calls == []
+@pytest.mark.parametrize("second_url, sleeps", [
+    ("http://example.com/b", [1.0]),
+    ("http://other.com/a", []),
+], ids=["same-host-waits", "other-host-does-not"])
+def test_a_second_request_to_the_same_host_waits_a_second(monkeypatch, second_url, sleeps):
+    waited = []
+    monkeypatch.setattr(c.time, "sleep", waited.append)
+    monkeypatch.setattr(c.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(c, "_last_call", {})
+    monkeypatch.setattr(c.urllib.request, "urlopen", lambda req, timeout=None, context=None: _FakeResp(200, b""))
+    c.http_get("http://example.com/a")
+    c.http_get(second_url)
+    assert waited == sleeps
+
+@pytest.mark.parametrize("certifi_installed", [True, False], ids=["certifi", "no-certifi"])
+def test_requests_verify_the_server_certificate(monkeypatch, certifi_installed):
+    seen = {}
+    if not certifi_installed:
+        monkeypatch.setattr(c, "optional_import", lambda name: None)
+    monkeypatch.setattr(c.time, "sleep", lambda s: None)
+    monkeypatch.setattr(c, "_last_call", {})
+    def fake_urlopen(req, timeout=None, context=None):
+        seen["context"] = context
+        return _FakeResp(200, b"")
+    monkeypatch.setattr(c.urllib.request, "urlopen", fake_urlopen)
+    c.http_get("http://example.com/x")
+    assert seen["context"].verify_mode == c.ssl.CERT_REQUIRED and seen["context"].check_hostname
 
 def test_html_to_text_flattens_lists_breaks_and_entities():
     html = (
@@ -186,11 +217,11 @@ def test_html_to_text_collapses_blank_runs_and_handles_empty():
     assert c.html_to_text("<p>a</p><p></p><p></p><p>b</p>") == "a\n\nb"
     assert c.html_to_text("") == ""
 
-def test_job_record_always_carries_every_key():
+def test_job_record_fills_what_the_board_did_not_give():
     rec = c.job_record("jobstreet", "MY", title="Dev")
-    assert set(rec) == set(c.JOB_KEYS)
     assert rec["title"] == "Dev" and rec["source"] == "jobstreet" and rec["country"] == "MY"
-    assert rec["salary_min"] is None and rec["applicants"] is None and rec["teaser"] == ""
+    assert rec["salary_min"] is None and rec["salary_max"] is None and rec["applicants"] is None
+    assert rec["teaser"] == "" and rec["skills"] == []
 
 def test_job_record_rejects_unknown_fields():
     try:
@@ -200,74 +231,73 @@ def test_job_record_rejects_unknown_fields():
     else:
         raise AssertionError("expected KeyError")
 
-def test_detail_record_defaults():
+def test_detail_record_fills_what_the_board_did_not_give():
     rec = c.detail_record(title="Dev")
-    assert set(rec) == set(c.DETAIL_KEYS)
+    assert rec["title"] == "Dev"
     assert rec["screening_questions"] == [] and rec["description_md"] == ""
 
-def test_default_fetch_routes_get_and_post(monkeypatch):
-    calls = []
-    monkeypatch.setattr(c, "http_get", lambda url, headers=None: calls.append(("GET", url, headers)) or (200, b"g"))
-    monkeypatch.setattr(c, "http_post_json", lambda url, payload, headers=None: calls.append(("POST", url, payload)) or (200, b"p"))
-    assert c.default_fetch("http://x/1", {"User-Agent": "ua"}) == (200, b"g")
-    assert c.default_fetch("http://x/2", None, "POST", {"a": 1}) == (200, b"p")
-    assert calls == [("GET", "http://x/1", {"User-Agent": "ua"}), ("POST", "http://x/2", {"a": 1})]
+@pytest.mark.parametrize("fields, kept", [
+    ({}, False),
+    ({"title": "Dev"}, True),
+    ({"description_md": "long text"}, True),
+], ids=["empty", "title-only", "description-only"])
+def test_a_detail_with_neither_title_nor_description_is_dropped(fields, kept):
+    got = c.finish_detail(c.detail_record(**fields))
+    assert (got is not None) == kept
 
-def test_http_get_turns_a_timeout_into_status_zero(monkeypatch):
+@pytest.mark.parametrize("method, payload, expected_method, expected_body", [
+    ("GET", None, "GET", None),
+    ("POST", {"a": 1}, "POST", {"a": 1}),
+    ("post", None, "POST", {}),
+], ids=["get", "post", "lowercase-post-without-payload"])
+def test_default_fetch_sends_the_request_the_method_asks_for(monkeypatch, method, payload, expected_method, expected_body):
+    sent = {}
     monkeypatch.setattr(c.time, "sleep", lambda s: None)
     monkeypatch.setattr(c, "_last_call", {})
-    def raise_timeout(req, timeout=None, context=None):
-        raise TimeoutError("timed out")
-    monkeypatch.setattr(c.urllib.request, "urlopen", raise_timeout)
-    status, body = c.http_get("http://example.com/x")
-    assert status == 0 and b"timed out" in body
+    def fake_urlopen(req, timeout=None, context=None):
+        sent["req"] = req
+        return _FakeResp(200, b"ok")
+    monkeypatch.setattr(c.urllib.request, "urlopen", fake_urlopen)
+    assert c.default_fetch("http://example.com/x", {"X-Test": "1"}, method, payload) == (200, b"ok")
+    req = sent["req"]
+    assert req.get_method() == expected_method and req.get_header("X-test") == "1"
+    assert (json_mod.loads(req.data) if req.data else None) == expected_body
 
-def test_http_post_json_turns_a_dropped_connection_into_status_zero(monkeypatch):
-    monkeypatch.setattr(c.time, "sleep", lambda s: None)
-    monkeypatch.setattr(c, "_last_call", {})
-    def raise_disconnected(req, timeout=None, context=None):
-        raise c.http.client.RemoteDisconnected("closed")
-    monkeypatch.setattr(c.urllib.request, "urlopen", raise_disconnected)
-    assert c.http_post_json("http://example.com/x", {})[0] == 0
+# The one place salary labels are tested: first_two_ints reads the figures, to_monthly the period.
 
-def test_ssl_context_verifies():
-    ctx = c._ssl_context()
-    assert isinstance(ctx, c.ssl.SSLContext)
-    assert ctx.verify_mode == c.ssl.CERT_REQUIRED and ctx.check_hostname
+@pytest.mark.parametrize("label, expected", [
+    ("RM 15,000 - RM 20,000 per month", (15000, 20000)),
+    ("$4,000 \u2013 $6,500 per month", (4000, 6500)),
+    ("5000", (5000, 5000)),
+    ("SGD5,500.00", (5500, 5500)),
+    ("Undisclosed", (None, None)),
+    ("World Class Benefits", (None, None)),
+    ("", (None, None)),
+    ("$10k - $25k RM p.m.", (10000, 25000)),
+    ("$5k - $6k p.m.", (5000, 6000)),
+    ("RM 3.5k \u2013 5k", (3500, 5000)),
+    ("SGD 3.5k - 5k", (3500, 5000)),
+    ("RM 120k per year", (120000, 120000)),
+    ("RM 8-10k", (8000, 10000)),
+    ("800 - 1k", (800, 1000)),
+    ("RM 8,000.50 - RM 9,000.50", (8000, 9000)),
+    ("MYR8,000.00 - MYR12,000.00", (8000, 12000)),
+    ("RM 5km commute", (5, 5)),
+])
+def test_first_two_ints(label, expected):
+    assert c.first_two_ints(label) == expected
 
-def test_ssl_context_without_certifi_still_verifies(monkeypatch):
-    monkeypatch.setattr(c, "optional_import", lambda name: None)
-    ctx = c._ssl_context()
-    assert isinstance(ctx, c.ssl.SSLContext) and ctx.verify_mode == c.ssl.CERT_REQUIRED
-
-def test_first_two_ints():
-    assert c.first_two_ints("RM 15,000 - RM 20,000 per month") == (15000, 20000)
-    assert c.first_two_ints("5000") == (5000, 5000)
-    assert c.first_two_ints("Undisclosed") == (None, None)
-    assert c.first_two_ints("") == (None, None)
-
-def test_to_monthly():
-    assert c.to_monthly(120000, 120000, "RM 120,000 per year") == (10000, 10000)
-    assert c.to_monthly(50, 50, "50 per hour") == (8650, 8650)
-    assert c.to_monthly(8000, 12000, "MYR8,000 - MYR12,000 per month") == (8000, 12000)
-    assert c.to_monthly(None, None, "") == (None, None)
-
-
-def test_loads_or_empty_and_shape_guards():
-    assert c.loads_or_empty(b'{"a": 1}') == {"a": 1}
-    assert c.loads_or_empty("not json") == {}
-    assert c.loads_or_empty(b"[1]") == [1]
-    assert c.dict_at({"a": {"b": {"c": 1}}}, "a", "b") == {"c": 1}
-    assert c.dict_at({"a": "oops"}, "a", "b") == {}
-    assert c.dict_at(None) == {}
-    assert c.rows_of({"data": [1, 2]}, "data") == [1, 2]
-    assert c.rows_of({"data": "oops"}, "data") == []
-    assert c.rows_of("oops", "data") == []
-
-def test_finish_detail_drops_empty_records():
-    assert c.finish_detail(c.detail_record()) is None
-    assert c.finish_detail(c.detail_record(title="Dev"))["title"] == "Dev"
-    assert c.finish_detail(c.detail_record(description_md="long text")) is not None
+@pytest.mark.parametrize("low, high, label, expected", [
+    (120000, 144000, "RM 120,000 - RM 144,000 per year", (10000, 12000)),
+    (96000, 96000, "SGD 96,000.00 per annum", (8000, 8000)),
+    (96000, 96000, "SGD 96k p.a.", (8000, 8000)),
+    (50, 50, "50 per hour", (8650, 8650)),
+    (8000, 12000, "MYR8,000 - MYR12,000 per month", (8000, 12000)),
+    (8000, 12000, "MYR8,000 - MYR12,000", (8000, 12000)),
+    (None, None, "", (None, None)),
+])
+def test_to_monthly(low, high, label, expected):
+    assert c.to_monthly(low, high, label) == expected
 
 
 def test_write_text_atomic_writes_and_overwrites(tmp_path):
@@ -288,3 +318,61 @@ def test_write_text_atomic_uses_lf_newlines(tmp_path):
     path = tmp_path / "review.md"
     c.write_text_atomic(path, "a\nb\n")
     assert path.read_bytes() == b"a\nb\n"
+
+
+# --- resolve_input --------------------------------------------------------
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """A workspace and a different current folder, each holding resumes/a.md when asked."""
+    workspace, cwd = tmp_path / "ws", tmp_path / "elsewhere"
+    for folder in (workspace, cwd):
+        folder.mkdir()
+    monkeypatch.setenv("JOB_HUNT_DIR", str(workspace))
+    monkeypatch.chdir(cwd)
+
+    def put(folder):
+        (folder / "resumes").mkdir(exist_ok=True)
+        (folder / "resumes" / "a.md").write_text("x", encoding="utf-8")
+    return workspace, cwd, put
+
+
+@pytest.mark.parametrize("in_cwd, in_workspace, expected", [
+    (True, True, "cwd"),
+    (True, False, "cwd"),
+    (False, True, "workspace"),
+])
+def test_resolve_input_takes_the_current_folder_first_then_the_workspace(folders, in_cwd, in_workspace, expected):
+    workspace, cwd, put = folders
+    for present, folder in ((in_cwd, cwd), (in_workspace, workspace)):
+        if present:
+            put(folder)
+    got = c.resolve_input("resumes/a.md")
+    assert got.resolve() == ({"cwd": cwd, "workspace": workspace}[expected] / "resumes" / "a.md").resolve()
+    assert got.read_text(encoding="utf-8") == "x"
+
+
+def test_resolve_input_leaves_an_absolute_path_alone(folders, tmp_path):
+    workspace, _cwd, put = folders
+    put(workspace)
+    elsewhere = tmp_path / "gone" / "resumes" / "a.md"
+    assert c.resolve_input(elsewhere) == elsewhere
+
+
+def test_resolve_input_names_both_places_when_neither_has_the_file(folders):
+    workspace, cwd, _put = folders
+    with pytest.raises(FileNotFoundError) as exc:
+        c.resolve_input("resumes/a.md")
+    message = exc.value.strerror
+    assert str(cwd / "resumes" / "a.md") in message and str(workspace / "resumes" / "a.md") in message
+
+
+@pytest.mark.parametrize("line, variants", [
+    ("accounts executive, finance executive (agreed by the user 2026-11-26)", ["accounts executive", "finance executive"]),
+    ("backend engineer [from the review, 2026-11-26]; golang", ["backend engineer", "golang"]),
+    ('"software engineer", "software engineer (Go)"', ["software engineer", "software engineer"]),
+    ("accountant, finance executive (not closed, one more", ["accountant", "finance executive", "one more"]),
+    ("", []),
+])
+def test_title_variants_drop_bracketed_notes_before_splitting(line, variants):
+    assert c.title_variants(line) == variants

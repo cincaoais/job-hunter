@@ -22,10 +22,11 @@ evidence with a concrete story.
 ## 2. Plan: small and concrete, 2–3 skills at a time
 
 For each gap skill, produce:
-- **Practice actions** — 2–3 low-cost actions inside their current job or
-  community: run the next standup, write the incident/postmortem summary,
-  demo one feature to non-engineers, mentor one junior, present at a local
-  meetup, own one cross-team negotiation.
+- **Practice actions** — 2–3 low-cost actions inside their current job,
+  a project or a community, sized to the user's level: run the next
+  standup, write the incident/postmortem summary, demo one feature to
+  non-engineers, present at a local meetup or study group; at a lead level,
+  mentor someone or own a cross-team negotiation.
 - **Evidence targets** — where the skill will show once practiced:
   - a result-first resume bullet (quantified where possible),
   - a proof line usable in a cover letter,
@@ -34,10 +35,13 @@ For each gap skill, produce:
 
 ## 3. Track
 
-Record goals in the profile.md Soft skills development table: skill, why
-it matters (which postings ask for it), actions, status, and evidence. New
-STAR stories go to `answers.md` "STAR stories". When the table looks
-stale (untouched for a few weeks), ask for a one-line progress update — a
-nudge, not a lecture.
-As evidence accumulates, feed it back into the resume, letters, and
-interview prep.
+Record each goal as a row in the profile §9 Growth plan table (add the table
+in place from `assets/profile-template.md` if the profile lacks it, moving any
+old `Soft skills development` rows in): Skill · `soft` · why (which postings
+ask, as of <date>) · Level now (`none` … `shipped`, per `market-position.md`
+§3) · proof artifact (the practice action and the STAR story or bullet it
+should produce) · Due `YYYY-MM-DD` · Status. Keep two to four rows active
+across both kinds. New STAR stories go to `answers.md` "STAR stories". The
+follow-up is the today view's `Growth due` line (`market-position.md` §8): a
+one-line update, a nudge, not a lecture. As evidence accumulates, feed it back
+into the resume, letters and interview prep.

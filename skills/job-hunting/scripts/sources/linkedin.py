@@ -50,9 +50,15 @@ _DETAIL_URL_RE = re.compile(r'https://[a-z.]*linkedin\.com/jobs/view/[^"?\s]+')
 _MARKUP_RE = re.compile(r'<div class="show-more-less-html__markup[^"]*"[^>]*>', re.S)
 _DETAIL_FLAVOR_RE = re.compile(
     r'<span class="([^"]*topcard__flavor--bullet[^"]*)"[^>]*>(.*?)</span>', re.S)
-_DECIMALS_RE = re.compile(r"\.\d+")
 _LABEL_MYR_RE = re.compile(r"(?<![A-Za-z])(?:MYR|RM)(?![A-Za-z])", re.I)
 _LABEL_SGD_RE = re.compile(r"SGD|S\$", re.I)
+
+
+def _country(country: str) -> str:
+    c = (country or "").upper()
+    if c not in CURRENCIES:
+        raise ValueError(f"linkedin: unsupported country {country!r} (expected MY or SG)")
+    return c
 
 
 def _text(html: str) -> str:
@@ -74,9 +80,9 @@ def _label_currency(label: str) -> str:
 def parse_salary(label: str) -> tuple[int | None, int | None]:
     """Guest cards show e.g. "MYR8,000.00 - MYR12,000.00"; no digits -> (None, None).
 
-    Decimals are noise in the figures, but the label's period still counts:
-    an annual or hourly figure comes back converted to monthly."""
-    return to_monthly(*first_two_ints(_DECIMALS_RE.sub("", label or "")), label)
+    The label's period counts: an annual or hourly figure comes back converted
+    to monthly."""
+    return to_monthly(*first_two_ints(label), label)
 
 
 def _job_id(url: str) -> str:
@@ -99,7 +105,7 @@ def _inner_div(html: str, start: int) -> str:
 
 
 def parse_search(raw: bytes | str, *, country: str) -> list[dict]:
-    country = (country or "").upper()
+    country = _country(country)
     jobs = []
     for block in _LI_RE.findall(_as_text(raw)):
         link = _LINK_RE.search(block)
@@ -145,7 +151,7 @@ def search(keywords: str, location: str, *, country: str, days: int | None = Non
     tests run instantly. Never raises on HTTP failure (see LAST_WARNINGS).
     """
     LAST_WARNINGS.clear()
-    country = (country or "").upper()
+    country = _country(country)
     fetch = fetch or default_fetch
     jobs: list[dict] = []
     succeeded = False

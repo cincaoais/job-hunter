@@ -26,12 +26,18 @@ Search in order of decision value:
   worth naming.
 - **Tech & team** — stack from the posting, engineering blog, and the
   company's other live ads; team size and structure where visible.
-- **Comp intel** — salary data for the role and city (NodeFlair, Glassdoor,
-  posted bands — sources per `markets/<cc>.md` §3).
+- **Comp intel** — `market.md` §5 first (note its as-of date), then salary
+  data for the role and city (NodeFlair, Glassdoor, posted bands — sources
+  per `markets/<cc>.md` §3).
 - **Interview process** — round structure and question styles from
   candidate reviews; label as anecdote, not fact.
 - **Culture signals** — employee reviews read skeptically: a pattern across
-  many reviews is signal, an individual rant or rave is not.
+  many reviews is signal, an individual rant or rave is not. Review sites hide
+  most reviews behind a login and search sees snippets only, so ask the user
+  to paste what they read (sites per `markets/<cc>.md` §3). Read newest first,
+  nothing over about two years old, weighing the user's own job function most;
+  state the count read; one repeated, specific complaint is signal; a burst of
+  short top-rated reviews in one month is a flag; confirm against a second source.
 
 ## 3. The dossier (one page)
 

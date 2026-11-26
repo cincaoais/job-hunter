@@ -4,22 +4,26 @@
   python3 build_resume.py resumes/<file>.md --docx [--pdf --template <name>] [--html] [--json]
                           [--photo PATH] [--out DIR]
 
-Reads the builder's Template A or Template B markdown (`# Name`, a
+Reads the builder's Template A, B or C markdown (`# Name`, a
 `Title · City · phone · email · links` line, then `##` sections with `###`
 entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
 
-  --docx   single-column ATS master (stdlib zip + XML): real bullets, dates
-           on a right tab stop, no tables, images, headers or footers
+  --docx   single-column ATS master (stdlib zip + XML): real bullets,
+           clickable links, dates on a right tab stop, no tables, images,
+           headers or footers
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
-           cloakbrowser); with neither, the .html is written instead and a
-           "PDF skipped" line says how to get the PDF
-  --json   JSON Resume v1 (portable resume data)
+           cloakbrowser), then a `PDF: N page(s)` line; a spill onto an extra
+           page is retried at 97% down to 90% scale. With no renderer the .html
+           is written instead and a "PDF skipped" line says how to get the PDF
+  --json   JSON Resume v1 (portable resume data); a section it cannot place
+           is left out and noted on stderr
 
 Templates: chicago (default), executive, corporate-sidebar, accent-band,
 creative-sidebar. --photo goes into the presentation copy only; the .docx
-never carries one. Outputs land next to the input with the same stem unless
---out DIR is given, and each written path is printed.
+never carries one. A relative input missing from the current folder is tried
+under the workspace. Outputs land next to the resolved input with the same
+stem unless --out DIR is given, and each written path is printed.
 Exit codes: 0 on success (including "PDF skipped"), 2 for bad arguments or
 input without a `# Name` line.
 """
@@ -31,6 +35,7 @@ import datetime
 import html
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -40,13 +45,19 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _common import optional_import, slugify, use_utf8_output  # noqa: E402
+from _common import optional_import, resolve_input, slugify, use_utf8_output  # noqa: E402
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
 TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
 SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
-PDF_SKIPPED = ("PDF skipped: pip install playwright && playwright install chromium "
-               "(or open the .html and print to PDF)")
+
+
+def pdf_skipped() -> str:
+    py = sys.executable
+    return (f"PDF skipped: no PDF renderer found in {py}; install into that Python: "
+            f"{py} -m pip install playwright && {py} -m playwright install chromium "
+            "(or open the .html and print to PDF)")
+
 
 # --- markdown -> dict -----------------------------------------------------------
 
@@ -63,6 +74,10 @@ _DATEISH_RE = re.compile(r"\b(?:19|20)\d{2}\b|\b(?:present|current|now)\b", re.I
 _DATE_PART = r"(?:(?:\d{1,2}/)?\d{4}|[A-Za-z]{3,9}\.?\s+\d{4})"
 _DATE_ONLY_RE = re.compile(
     rf"{_DATE_PART}(?:\s*[–—-]\s*(?:{_DATE_PART}|present|current|now))?", re.I)
+# dates closing a heading or org line: `, 2025`, ` - 03/2025 - 08/2025`, ` (Mar 2025 – Aug 2025)`
+_TRAILING_DATES_RE = re.compile(
+    rf"(?:\s*,\s*|\s+[|·–—-]\s+)(?P<d>{_DATE_ONLY_RE.pattern})\s*$"
+    rf"|\s*\(\s*(?P<p>{_DATE_ONLY_RE.pattern})\s*\)\s*$", re.I)
 
 
 def _create_entry(heading: str = "", meta: str = "") -> dict:
@@ -80,6 +95,8 @@ def _split_meta(meta: str) -> tuple[str, str]:
                 return head.strip(), tail.strip()
     if _DATE_ONLY_RE.fullmatch(meta.strip()):
         return "", meta.strip()
+    if m := _TRAILING_DATES_RE.search(meta):
+        return meta[:m.start()].strip(), (m.group("d") or m.group("p")).strip()
     return meta.strip(), ""
 
 
@@ -94,6 +111,8 @@ def _split_heading(text: str) -> tuple[str, str]:
         head, tail = text.rsplit(" · ", 1)
         if _DATEISH_RE.search(tail):
             body, dates = head, tail
+    elif m := _TRAILING_DATES_RE.search(body):
+        body, dates = body[:m.start()], (m.group("d") or m.group("p")).strip()
     heading, meta = body, ""
     for sep in (" – ", " | ", " - "):
         if sep in body:
@@ -139,6 +158,8 @@ def _skill_groups(line: str) -> list[dict] | None:
         m = _LABEL_RE.match(part)
         label, rest = (m.group(1).strip(), m.group(2)) if m else ("", part)
         if not _is_list(rest):
+            if m and len(parts) == 1:       # a labelled sentence stays a group, so it keeps its place
+                return [{"label": label, "items": [_plain(rest.strip())]}]
             return None
         groups.append({"label": label, "items": [_plain(it) for it in _split_items(rest)]})
     return groups
@@ -174,6 +195,7 @@ def parse_resume(md: str) -> dict:
             section["entries"].append(entry)
         return entry
 
+    in_comment = False
     for raw in md.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = raw.rstrip()
         stripped = line.strip()
@@ -182,7 +204,14 @@ def parse_resume(md: str) -> dict:
             if heading and len(heading.group(1)) == 1:
                 name = heading.group(2)
             continue
-        if not stripped or stripped.startswith("<!--") or _RULE_RE.fullmatch(stripped):
+        if in_comment:
+            in_comment = "-->" not in stripped
+            continue
+        if stripped.startswith("<!--"):
+            in_comment = "-->" not in stripped
+            blank = True
+            continue
+        if not stripped or _RULE_RE.fullmatch(stripped):
             blank = True
             continue
         if heading and len(heading.group(1)) <= 2:
@@ -243,10 +272,13 @@ def parse_resume(md: str) -> dict:
 
 # --- inline markdown and contact items -------------------------------------------
 
+_LINK_URL = r"(?:[^()\s]|\([^()\s]*\))+"     # balanced parentheses stay inside the URL
 _INLINE_RE = re.compile(
     r"\*\*(?P<b>.+?)\*\*"
     r"|(?<![\w*])\*(?P<i>[^*\s](?:[^*]*[^*\s])?)\*(?![\w*])"
-    r"|\[(?P<lt>[^\]]+)\]\((?P<lu>[^)\s]+)\)"
+    rf"|\[(?P<lt>[^\]]+)\]\((?P<lu>{_LINK_URL})\)"
+    r"|<(?P<au>https?://[^>\s]+)>"
+    r"|(?P<bu>https?://(?:[^\s<>()]|\([^\s<>()]*\))*(?<![.,;:!?'\"]))"
     r"|`(?P<c>[^`]+)`")
 
 
@@ -262,6 +294,8 @@ def _segments(text: str) -> list[tuple[str, str, str]]:
             out.append(("italic", m.group("i"), ""))
         elif m.group("lt") is not None:
             out.append(("link", m.group("lt"), m.group("lu")))
+        elif (bare := m.group("au") or m.group("bu")) is not None:
+            out.append(("link", bare, bare))
         else:
             out.append(("text", m.group("c"), ""))
         pos = m.end()
@@ -275,13 +309,17 @@ def _link_plain(label: str, url: str) -> str:
     return label if label.strip() in (url, shown) else f"{label} ({shown})"
 
 
-def _plain(text: str) -> str:
-    """Inline markdown stripped to the words an ATS should read."""
-    return "".join(_link_plain(t, u) if k == "link" else t for k, t, u in _segments(text or ""))
+def _plain(text: str, urls: bool = True) -> str:
+    """Inline markdown stripped to the words an ATS should read; `urls=False` keeps link labels only."""
+    return "".join(_link_plain(t, u) if k == "link" and urls else t for k, t, u in _segments(text or ""))
+
+
+def _first_url(text: str) -> str:
+    return next((u for k, _, u in _segments(text or "") if k == "link"), "")
 
 
 def _link_target(item: str) -> str:
-    m = re.fullmatch(r"\[([^\]]+)\]\(([^)\s]+)\)", item)
+    m = re.fullmatch(rf"\[([^\]]+)\]\(({_LINK_URL})\)", item)
     return re.sub(r"^mailto:", "", m.group(2)) if m else _plain(item)
 
 
@@ -375,7 +413,14 @@ def _run(text: str, bold: bool | None = None, italic: bool = False) -> str:
     return f'<w:r>{rpr}<w:t xml:space="preserve">{_x(text)}</w:t></w:r>'
 
 
-def _runs(text: str) -> str:
+def _link_run(run: str, url: str, links: dict[str, str]) -> str:
+    """Wrap `run` in a clickable w:hyperlink; `links` collects href -> relationship id."""
+    if not (href := _safe_href(url)):
+        return run
+    return f'<w:hyperlink r:id="{links.setdefault(href, f"lnk{len(links) + 1}")}">{run}</w:hyperlink>'
+
+
+def _runs(text: str, links: dict[str, str]) -> str:
     out = []
     for kind, t, u in _segments(text):
         if kind == "bold":
@@ -383,7 +428,7 @@ def _runs(text: str) -> str:
         elif kind == "italic":
             out.append(_run(t, italic=True))
         elif kind == "link":
-            out.append(_run(_link_plain(t, u)))
+            out.append(_link_run(_run(_link_plain(t, u)), u, links))
         else:
             out.append(_run(t))
     return "".join(out)
@@ -403,13 +448,13 @@ def _p(runs: str, style: str | None = None, bullet: bool = False, right_tab: boo
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{runs}</w:p>"
 
 
-def _docx_entry(e: dict) -> list[str]:
+def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
     out = []
     if e["labeled"]:
-        out.append(_p(_run(f"{_plain(e['heading'])}: ", bold=True) + _runs(" ".join(e["lines"])), bullet=True))
+        out.append(_p(_run(f"{_plain(e['heading'])}: ", bold=True) + _runs(" ".join(e["lines"]), links), bullet=True))
     else:
         if e["heading"]:
-            runs = _run(_plain(e["heading"]))
+            runs = _runs(e["heading"], links)
             if e["org_loc"]:
                 runs += _run(f" — {_plain(e['org_loc'])}", bold=False)
             if e["dates"]:
@@ -417,25 +462,33 @@ def _docx_entry(e: dict) -> list[str]:
             out.append(_p(runs, style="Heading2"))
         for line in e["lines"]:
             text, date = _split_trailing_date(line)
-            out.append(_p(_runs(text) + (_TAB_RUN + _run(date) if date else ""), right_tab=bool(date)))
+            out.append(_p(_runs(text, links) + (_TAB_RUN + _run(date) if date else ""), right_tab=bool(date)))
         for g in e["groups"]:
             label = _run(f"{g['label']}: ", bold=True) if g["label"] else ""
             out.append(_p(label + _run(", ".join(g["items"]))))
-    out.extend(_p(_runs(b), bullet=True) for b in e["bullets"])
+    out.extend(_p(_runs(b, links), bullet=True) for b in e["bullets"])
     return out
 
 
-def _docx_document(resume: dict) -> str:
+def _contact_runs(items: list[str], links: dict[str, str]) -> str:
+    runs = []
+    for item in items:
+        kind = _contact_kind(item)
+        runs.append(_link_run(_run(item), f"mailto:{item}" if kind == "email" else item if kind == "url" else "", links))
+    return _run(" | ").join(runs)
+
+
+def _docx_document(resume: dict, links: dict[str, str]) -> str:
     body = [_p(_run(_plain(resume["name"])), style="Title")]
     if resume["headline"]:
         body.append(_p(_run(_plain(resume["headline"])), style="Subtitle"))
     if resume["contact"]:
-        body.append(_p(_run(" | ".join(resume["contact"]))))
+        body.append(_p(_contact_runs(resume["contact"], links)))
     for section in resume["sections"]:
         if section["title"]:
             body.append(_p(_run(_plain(section["title"])), style="Heading1"))
         for e in section["entries"]:
-            body.extend(_docx_entry(e))
+            body.extend(_docx_entry(e, links))
     sect = (f'<w:sectPr><w:pgSz w:w="{PAGE_W}" w:h="{PAGE_H}"/>'
             f'<w:pgMar w:top="{MARGIN}" w:right="{MARGIN}" w:bottom="{MARGIN}" w:left="{MARGIN}" '
             'w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>')
@@ -495,9 +548,11 @@ _PARTS_CT = {
 }
 
 
-def _rels(rels: list[tuple[str, str]]) -> str:
+def _rels(rels: list[tuple[str, str]], links: dict[str, str] | None = None) -> str:
     items = "".join(f'<Relationship Id="rId{i}" Type="{t}" Target="{target}"/>'
                     for i, (t, target) in enumerate(rels, 1))
+    items += "".join(f'<Relationship Id="{rid}" Type="{_DOC_REL}/hyperlink" Target="{_x(href)}" TargetMode="External"/>'
+                     for href, rid in (links or {}).items())
     return f'{_XML_DECL}<Relationships xmlns="{_PKG_REL}">{items}</Relationships>'
 
 
@@ -506,6 +561,8 @@ def docx_bytes(resume: dict) -> bytes:
     name = _x(_plain(resume["name"]))
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     overrides = "".join(f'<Override PartName="/{p}" ContentType="{ct}"/>' for p, ct in _PARTS_CT.items())
+    links: dict[str, str] = {}
+    document = _docx_document(resume, links)
     parts = {
         "[Content_Types].xml": (
             f'{_XML_DECL}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -518,8 +575,8 @@ def docx_bytes(resume: dict) -> bytes:
         "word/_rels/document.xml.rels": _rels([
             (f"{_DOC_REL}/styles", "styles.xml"),
             (f"{_DOC_REL}/numbering", "numbering.xml"),
-            (f"{_DOC_REL}/settings", "settings.xml")]),
-        "word/document.xml": _docx_document(resume),
+            (f"{_DOC_REL}/settings", "settings.xml")], links),
+        "word/document.xml": document,
         "word/styles.xml": _docx_styles(),
         "word/numbering.xml": _docx_numbering(),
         "word/settings.xml": (
@@ -559,17 +616,35 @@ def _safe_href(url: str) -> str:
     return _full_url(url) if _URL_RE.match(url) else ""
 
 
+def _short_url(url: str) -> str:
+    return re.sub(r"^(?:mailto:|https?://)?(?:www\.)?", "", url, flags=re.I).rstrip("/")
+
+
+_HYPHENATED_RE = re.compile(r"(?<![\w\-./@:#%?=&+~])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?![\w\-@/:%+~]|\.\w)")
+
+
+def _text_html(text: str) -> str:
+    """Escape body text and keep short hyphenated words ("e-invoicing") from breaking at the hyphen.
+    CSS alone cannot stop a break at a hard hyphen, so such words get a nowrap span.
+    Only call this for text outside links; addresses must stay free to wrap."""
+    return _HYPHENATED_RE.sub(lambda m: f'<span class="nb">{m.group(0)}</span>' if len(m.group(0)) <= 30 else m.group(0),
+                              _esc(text))
+
+
 def _inline_html(text: str) -> str:
     out = []
     for kind, t, u in _segments(text or ""):
         if kind == "bold":
-            out.append(f"<strong>{_esc(t)}</strong>")
+            out.append(f"<strong>{_text_html(t)}</strong>")
         elif kind == "italic":
-            out.append(f"<em>{_esc(t)}</em>")
+            out.append(f"<em>{_text_html(t)}</em>")
         elif kind == "link" and (href := _safe_href(u)):
-            out.append(f'<a href="{_esc(href)}">{_esc(t)}</a>')
+            if t.strip() in (u, _short_url(u)):
+                out.append(f'<a class="url" href="{_esc(href)}">{_esc(t)}</a>')
+            else:
+                out.append(f'<a href="{_esc(href)}">{_esc(t)}</a><span class="url"> {_esc(_short_url(u))}</span>')
         else:
-            out.append(_esc(t))
+            out.append(_text_html(t))
     return "".join(out)
 
 
@@ -579,7 +654,7 @@ def _groups_html(groups: list[dict]) -> str:
         label = (f'<span class="skill-label">{_esc(g["label"])}</span><span class="skill-colon">: </span>'
                  if g["label"] else "")
         n = len(g["items"])
-        items = "".join(f'<li>{_esc(it)}{"<span class=\"sep\">, </span>" if i < n - 1 else ""}</li>'
+        items = "".join(f'<li>{_text_html(it)}{"<span class=\"sep\">, </span>" if i < n - 1 else ""}</li>'
                         for i, it in enumerate(g["items"]))
         rows.append(f'<div class="skill-group">{label}<ul class="tags">{items}</ul></div>')
     return f'<div class="skills">{"".join(rows)}</div>'
@@ -634,8 +709,7 @@ def _contact_html(items: list[str]) -> str:
         if kind == "email":
             lis.append(f'<li class="contact-email"><a href="mailto:{_esc(item)}">{_esc(item)}</a></li>')
         elif kind == "url":
-            shown = re.sub(r"^(?:https?://)?(?:www\.)?", "", item, flags=re.I).rstrip("/")
-            lis.append(f'<li class="contact-url"><a href="{_esc(_full_url(item))}">{_esc(shown)}</a></li>')
+            lis.append(f'<li class="contact-url"><a href="{_esc(_full_url(item))}">{_esc(_short_url(item))}</a></li>')
         elif kind == "phone":
             lis.append(f'<li class="contact-phone">{_esc(item)}</li>')
         else:
@@ -680,23 +754,47 @@ def html_str(resume: dict, template_name: str, photo=None) -> str:
 
 # --- PDF ---------------------------------------------------------------------------------
 
-def _print_pdf(browser, page_url: str, out: Path) -> None:
+def _count_pages(pdf: Path) -> int:
+    return len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
+
+
+def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
+    """Print `out`; past one page, retry at smaller scales and keep the first that drops a page."""
     try:
         page = browser.new_page()
         page.goto(page_url, wait_until="load")
-        page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True)
+
+        def print_at(scale: float) -> int:
+            page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True, scale=scale)
+            return _count_pages(out)
+
+        fit.update(pages=print_at(1.0), scale=1.0)
+        if fit["pages"] > 1:
+            for scale in (0.97, 0.94, 0.92, 0.9):   # 0.9 keeps the 10pt body at 9pt
+                if (pages := print_at(scale)) < fit["pages"]:
+                    fit.update(pages=pages, scale=scale)
+                    return
+            print_at(1.0)
     finally:
         browser.close()
 
 
-def render_pdf(html_text: str, out: Path, failures: list[str] | None = None) -> str | None:
+def _failure_reason(exc: Exception) -> str:
+    lines = re.sub(r"\s+at\s+\S*[/\\]\S*", "", str(exc)).strip().splitlines()   # drop the long path
+    return f"{exc.__class__.__name__}: {lines[0][:100]}" if lines else exc.__class__.__name__
+
+
+def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
+               fit: dict | None = None) -> str | None:
     """Render with playwright's Chromium, else cloakbrowser; the backend used, or None.
 
     The page loads from a transient file next to `out` (cloakbrowser's
     Chromium hangs on `set_content`), removed again afterwards. A backend
-    that imports but fails is recorded in `failures` as "name (ErrorClass)".
+    that imports but fails is recorded in `failures` as "name (ErrorClass: reason)";
+    `fit` receives the page count and the print scale of the PDF written.
     """
     failures = [] if failures is None else failures
+    fit = {} if fit is None else fit
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".html", prefix=f".{out.stem}-",
                                      dir=out.parent, delete=False) as tmp:
         tmp.write(html_text)
@@ -706,10 +804,10 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None) -> 
         if sync_api is not None:
             try:
                 with sync_api.sync_playwright() as pw:
-                    _print_pdf(pw.chromium.launch(headless=True), page_url, out)
+                    _print_pdf(pw.chromium.launch(headless=True), page_url, out, fit)
                 return "playwright"
             except Exception as exc:  # noqa: BLE001 — missing browser build, sandbox, event loop: next backend
-                failures.append(f"playwright ({exc.__class__.__name__})")
+                failures.append(f"playwright ({_failure_reason(exc)})")
         cloak = optional_import("cloakbrowser")
         if cloak is not None:
             try:
@@ -717,10 +815,10 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None) -> 
                     browser = cloak.launch(headless=True, stealth_args=False)
                 except TypeError:
                     browser = cloak.launch(headless=True)
-                _print_pdf(browser, page_url, out)
+                _print_pdf(browser, page_url, out, fit)
                 return "cloakbrowser"
             except Exception as exc:  # noqa: BLE001
-                failures.append(f"cloakbrowser ({exc.__class__.__name__})")
+                failures.append(f"cloakbrowser ({_failure_reason(exc)})")
         return None
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -728,11 +826,14 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None) -> 
 
 # --- JSON Resume --------------------------------------------------------------------------
 
-_EXPERIENCE_RE = re.compile(r"experience|employment|work history|career history", re.I)
+_EXPERIENCE_RE = re.compile(r"experience|employment|work history|career history|internship", re.I)
+_VOLUNTEER_RE = re.compile(r"volunteer", re.I)
+_AWARD_RE = re.compile(r"award|honou?r|dean|scholarship", re.I)
+_COURSES_RE = re.compile(r"(?:relevant\s+)?course(?:work|s)\s*:\s*(.+)", re.I)
 _EDU_RE = re.compile(r"educat|qualification", re.I)
 _CERT_RE = re.compile(r"certif|licen[cs]", re.I)
 _LANG_RE = re.compile(r"languag", re.I)
-_PROJECT_RE = re.compile(r"project", re.I)
+_PROJECT_RE = re.compile(r"project|open.?source", re.I)
 _DEGREE_RE = re.compile(
     r"\b(?:B\.?\s?(?:Sc|A|Eng|Tech|Com|Ed|BA|IT|CS)|M\.?\s?(?:Sc|A|Eng|Tech|Phil|Ed|BA)|Ph\.?\s?D|BBA|MBA|"
     r"Bachelor|Master|Doctor(?:ate)?|Diploma|Degree|Associate(?:'s)? (?:Degree|of)|A-?Levels?|STPM|SPM|"
@@ -797,8 +898,32 @@ def _languages(text: str) -> list[dict]:
     return out
 
 
-def json_resume(resume: dict) -> dict:
-    """JSON Resume v1: basics, work, education, skills (+ certificates/languages/projects when present)."""
+def _award(title: str, awarder: str, dates: str) -> dict:
+    item = {"title": title}
+    if awarder:
+        item["awarder"] = awarder
+    if date := split_dates(dates)[0]:
+        item["date"] = date
+    return item
+
+
+def _contribution(text: str) -> dict:
+    """`[name](url) — what it was` -> a JSON Resume project."""
+    head, _, rest = text.partition(" — ")
+    item = {"name": _plain(head, urls=False)}
+    if href := _safe_href(_first_url(head)):
+        item["url"] = href
+    if rest.strip():
+        item["description"] = _plain(rest)
+    return item
+
+
+def json_resume(resume: dict, notes: list[str] | None = None) -> dict:
+    """JSON Resume v1: basics, work, education, skills (+ the other sections JSON Resume can hold).
+
+    A section it has no field for is left out and named in `notes`.
+    """
+    notes = [] if notes is None else notes
     basics: dict = {"name": _plain(resume["name"]), "label": _plain(resume["headline"])}
     profiles, location = [], None
     for item in resume["contact"]:
@@ -821,10 +946,11 @@ def json_resume(resume: dict) -> dict:
     basics["profiles"] = profiles
 
     out: dict = {"$schema": _SCHEMA, "basics": basics, "work": [], "education": [], "skills": []}
-    extra: dict[str, list] = {"certificates": [], "languages": [], "projects": []}
+    extra: dict[str, list] = {"certificates": [], "languages": [], "projects": [], "awards": [], "volunteer": []}
     summary = []
     for section in resume["sections"]:
         title, kind = section["title"], _section_kind(section["title"])
+        left_out = 0
         for e in section["entries"]:
             highlights = [_plain(b) for b in e["bullets"]]
             if kind == "summary":
@@ -833,34 +959,57 @@ def json_resume(resume: dict) -> dict:
                 out["skills"].append({"name": _plain(e["heading"]), "keywords": [_plain(" ".join(e["lines"]))]})
             elif kind == "skills" and e["groups"]:
                 out["skills"].extend({"name": g["label"] or "Skills", "keywords": g["items"]} for g in e["groups"])
-            elif _EXPERIENCE_RE.search(title) and e["heading"]:
+            elif (_VOLUNTEER_RE.search(title) or _EXPERIENCE_RE.search(title)) and e["heading"]:
+                is_volunteer = bool(_VOLUNTEER_RE.search(title))
                 org, loc = _org_and_location(e["org_loc"])
-                work = {"name": org, "position": _plain(e["heading"])}
-                if loc:
+                work = {"organization" if is_volunteer else "name": org, "position": _plain(e["heading"])}
+                if loc and not is_volunteer:
                     work["location"] = loc
                 _with_dates(work, e["dates"])
                 if e["lines"]:
                     work["summary"] = " ".join(_plain(line) for line in e["lines"])
                 work["highlights"] = highlights
-                out["work"].append(work)
+                (extra["volunteer"] if is_volunteer else out["work"]).append(work)
             elif _EDU_RE.search(title) or _CERT_RE.search(title):
                 if e["heading"]:
                     org, _ = _org_and_location(e["org_loc"])
                     key, item = _edu_or_cert(f"{e['heading']} — {org}", title)
                     (out if key in out else extra)[key].append(_with_dates(item, e["dates"], single_is_end=True))
                 for line in e["lines"] + e["bullets"]:
+                    if (m := _COURSES_RE.fullmatch(_plain(line))) and out["education"]:
+                        out["education"][-1]["courses"] = _split_items(m.group(1))
+                        continue
                     key, item = _edu_or_cert(line, title)
                     (out if key in out else extra)[key].append(item)
+            elif _AWARD_RE.search(title):
+                if e["heading"]:
+                    extra["awards"].append(_award(_plain(e["heading"]), _org_and_location(e["org_loc"])[0], e["dates"]))
+                for line in e["lines"] + e["bullets"]:
+                    text, date = _split_trailing_date(_plain(line))
+                    name, _, awarder = text.partition(" — ")
+                    extra["awards"].append(_award(name, awarder, date))
             elif _LANG_RE.search(title):
                 for text in e["lines"] + e["bullets"]:
                     extra["languages"].extend(_languages(text))
             elif _PROJECT_RE.search(title) and e["heading"]:
-                project = {"name": _plain(e["heading"])}
-                if e["org_loc"] or e["lines"]:
-                    project["description"] = " ".join(_plain(t) for t in [e["org_loc"], *e["lines"]] if t)
+                project = {"name": _plain(e["heading"], urls=False)}
+                link = _first_url(e["heading"]) or _first_url(" ".join(e["lines"]))
+                if href := _safe_href(link):
+                    project["url"] = href
+                if e["org_loc"]:
+                    project["keywords"] = _split_items(_plain(e["org_loc"]))
+                if lines := [_plain(t) for t in e["lines"] if _plain(t) != link]:
+                    project["description"] = " ".join(lines)
                 _with_dates(project, e["dates"])
                 project["highlights"] = highlights
                 extra["projects"].append(project)
+            elif _PROJECT_RE.search(title) and (e["lines"] or e["bullets"]):
+                extra["projects"].extend(_contribution(text) for text in e["lines"] + e["bullets"])
+            else:
+                left_out += 1
+        if left_out:
+            what = "section" if left_out == len(section["entries"]) else "part of section"
+            notes.append(f"note: --json left out {what} '{title or '(untitled)'}': JSON Resume has no field for it")
     if summary:
         basics["summary"] = " ".join(summary)
     out.update({k: v for k, v in extra.items() if v})
@@ -891,6 +1040,7 @@ def main(argv=None) -> int:
         ap.error("nothing to build: pass --docx, --pdf, --html and/or --json")
 
     try:
+        a.input = resolve_input(a.input)
         resume = parse_resume(a.input.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as e:
         return _fail(f"cannot read {a.input}: {getattr(e, 'strerror', None) or e}")
@@ -932,16 +1082,36 @@ def main(argv=None) -> int:
         if a.pdf:
             pdf_path = out_dir / f"{stem}.pdf"
             failures: list[str] = []
-            if render_pdf(html_text, pdf_path, failures):
+            fit: dict = {}
+            try:
+                pdf_path.unlink(missing_ok=True)
+            except OSError as e:
+                print(f"PDF not written: could not remove the old {pdf_path} ({e.strerror or e}); "
+                      "delete it before sending anything", file=sys.stderr)
+                return 1
+            if render_pdf(html_text, pdf_path, failures, fit):
                 print(pdf_path)
+                print(f"PDF: {fit['pages']} page(s)")
+                if fit["scale"] < 1:
+                    print(f"PDF: printed at {fit['scale']:.0%} to remove a page (10pt body prints at {10 * fit['scale']:.1f}pt)")
             else:
                 if not a.html:
                     write(".html", html_text)
-                print(PDF_SKIPPED)
+                reason = next((m.group(1) for f in failures if (m := re.fullmatch(r"playwright \((.*)\)", f))), None)
+                browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+                where = (f"PLAYWRIGHT_BROWSERS_PATH={browsers}" if browsers
+                         else "its default cache (PLAYWRIGHT_BROWSERS_PATH is unset)")
+                print(pdf_skipped() if reason is None else
+                      f"PDF skipped: playwright is installed but Chromium would not launch ({reason}); "
+                      f"it looked in {where}; "
+                      "run: playwright install chromium (or open the .html and print to PDF)")
                 if failures:
                     print(f"note: installed but failed: {', '.join(failures)}", file=sys.stderr)
         if a.json:
-            write(".json", json.dumps(json_resume(resume), indent=2, ensure_ascii=False) + "\n")
+            notes: list[str] = []
+            write(".json", json.dumps(json_resume(resume, notes), indent=2, ensure_ascii=False) + "\n")
+            for note in notes:
+                print(note, file=sys.stderr)
     except OSError as e:
         return _fail(f"cannot write to {out_dir}: {e.strerror or e}")
     return 0

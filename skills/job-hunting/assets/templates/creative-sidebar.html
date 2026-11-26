@@ -23,6 +23,7 @@
 html, body { margin: 0; padding: 0; background: #fff; }
 body {
   font-family: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-variant-ligatures: none;
   font-size: var(--body);
   line-height: 1.45;
   color: var(--ink);
@@ -31,6 +32,9 @@ body {
 }
 h1, h2, h3, p, ul { margin: 0; }
 a { color: inherit; text-decoration: none; }
+.url { color: var(--muted); font-size: 0.88em; font-weight: 400; font-style: normal; }
+.bullets li, .line, .entry-title, .url { overflow-wrap: anywhere; }
+.nb { white-space: nowrap; }
 
 /* The colour is a fixed strip so it runs the full height of every page. */
 .strip { position: fixed; top: 0; bottom: 0; left: 0; width: 33%; background: var(--accent); }
@@ -60,17 +64,17 @@ h1 { font-size: var(--name); font-weight: 700; line-height: 1.15; }
   margin-bottom: 6pt;
 }
 .contact { list-style: none; padding: 0; }
-.contact li { overflow-wrap: anywhere; }
+.contact li { overflow-wrap: break-word; font-size: 8.5pt; }
 .contact li + li { margin-top: 3pt; }
-.sidebar .skill-group + .skill-group { margin-top: 6pt; }
+.sidebar .skill-group + .skill-group, .sidebar .line + .skills { margin-top: 6pt; }
 .sidebar .skill-label { display: block; font-weight: 600; margin-bottom: 3pt; }
-.skill-colon, .sep { display: none; }
+.skill-colon, .sep { display: inline-block; width: 0; white-space: nowrap; color: transparent; }
 .tags { display: flex; flex-wrap: wrap; gap: 3pt; padding: 0; list-style: none; }
 .tags li { font-size: var(--small); line-height: 1.35; padding: 1pt 6pt; border-radius: 3pt; }
 .sidebar .tags li { background: rgba(255, 255, 255, 0.17); }
 .main .tags li { background: color-mix(in srgb, var(--accent) 12%, white); }
 .sidebar .dated, .sidebar .dated .dates { display: block; }
-.sidebar .dates { color: rgba(255, 255, 255, 0.82); }
+.sidebar .dates, .sidebar .url { color: rgba(255, 255, 255, 0.82); }
 .sidebar .line + .line { margin-top: 4pt; }
 
 .main { padding: 14pt 0 0 16pt; }
@@ -81,6 +85,7 @@ h1 { font-size: var(--name); font-weight: 700; line-height: 1.15; }
   color: var(--accent);
   margin-bottom: var(--gap);
   break-after: avoid;
+  break-inside: avoid;
 }
 .main .section-title::after {
   content: "";
@@ -89,6 +94,7 @@ h1 { font-size: var(--name); font-weight: 700; line-height: 1.15; }
   margin-top: 2pt;
   border-top: 2.5pt solid var(--accent);
 }
+.entry { break-inside: avoid; }
 .entry + .entry { margin-top: calc(var(--gap) * 1.4); }
 .entry-head, .dated { display: flex; justify-content: space-between; align-items: baseline; gap: 10pt; }
 .entry-head { break-inside: avoid; break-after: avoid; }

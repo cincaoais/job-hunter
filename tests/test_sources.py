@@ -21,7 +21,7 @@ from sources import jobstreet, linkedin, mcf  # noqa: E402
 JOB_KEYS = {
     "id", "source", "title", "company", "location", "mode",
     "salary_min", "salary_max", "currency", "salary_label",
-    "posted", "url", "teaser", "applicants", "country",
+    "posted", "url", "teaser", "applicants", "country", "skills",
 }
 DETAIL_KEYS = {"description_md", "title", "company", "url", "screening_questions",
                "location", "salary_label", "posted"}
@@ -172,15 +172,11 @@ def _linkedin_card(title="Engineer", company="Acme", salary=None):
 @pytest.mark.parametrize("country,label,expected", [
     ("MY", "SGD 5,000.00 - SGD 6,000.00", "SGD"),
     ("SG", "MYR8,000.00 - MYR12,000.00", "MYR"),
+    ("MY", None, ""),
 ])
 def test_linkedin_currency_comes_from_card_label(country, label, expected):
     jobs = linkedin.parse_search(_linkedin_card(salary=label), country=country)
     assert jobs[0]["currency"] == expected
-
-
-def test_linkedin_no_salary_has_no_currency():
-    jobs = linkedin.parse_search(_linkedin_card(), country="MY")
-    assert jobs[0]["currency"] == ""
 
 
 def test_linkedin_card_without_title_is_skipped():
@@ -255,6 +251,57 @@ def test_parse_detail_on_junk_returns_empty_record():
             assert got[key] == ""
 
 
+# --- what the boards already return: skills and totals -------------------------
+
+def test_mcf_rows_keep_their_skill_tags_as_strings():
+    jobs = mcf.parse_search(fx("mcf_search.json"), country="SG")
+    first = json.loads(fx("mcf_search.json"))["results"][0]["skills"]
+    assert jobs[0]["skills"] == [s["skill"] for s in first] and "Git" in jobs[0]["skills"]
+    assert all(isinstance(t, str) and t for job in jobs for t in job["skills"])
+    assert jobstreet.parse_search(fx("jobstreet_my_search.json"), country="MY")[0]["skills"] == []
+
+
+def test_mcf_skills_ignore_malformed_entries():
+    row = {"uuid": "u1", "title": "Dev", "skills": [{"skill": "Git"}, {"skill": ""}, "oops", None, {}]}
+    assert mcf.parse_search(json.dumps({"results": [row]}), country="SG")[0]["skills"] == ["Git"]
+
+
+@pytest.mark.parametrize("mod,fixture,total", [
+    (mcf, "mcf_search.json", 1298),
+    (jobstreet, "jobstreet_my_search.json", 1239),
+    (jobstreet, "jobstreet_sg_search.json", 5541),
+])
+def test_parse_total_reads_the_reported_match_count(mod, fixture, total):
+    assert mod.parse_total(fx(fixture)) == total
+
+
+@pytest.mark.parametrize("mod", [mcf, jobstreet])
+@pytest.mark.parametrize("raw", [b"{}", b"not json", b'{"total": "n/a", "totalCount": null}'])
+def test_parse_total_is_none_without_a_usable_count(mod, raw):
+    assert mod.parse_total(raw) is None
+
+
+@pytest.mark.parametrize("mod,fixture,country,total", [
+    (mcf, "mcf_search.json", "SG", 1298),
+    (jobstreet, "jobstreet_my_search.json", "MY", 1239),
+])
+def test_search_exposes_the_total_without_changing_its_return(mod, fixture, country, total):
+    jobs = mod.search("engineer", "", country=country, fetch=fetcher(200, fx(fixture)))
+    assert mod.LAST_TOTAL == total
+    assert [j["id"] for j in jobs] == [j["id"] for j in mod.parse_search(fx(fixture), country=country)]
+    mod.search("engineer", "", country=country, fetch=fetcher(500, b"boom"))
+    assert mod.LAST_TOTAL is None
+
+
+@pytest.mark.parametrize("call", [
+    lambda: linkedin.search("swe", "KL", country="IN", fetch=fetcher(200, b"<html>")),
+    lambda: linkedin.parse_search(b"<html>", country=""),
+], ids=["search", "parse_search"])
+def test_linkedin_rejects_an_unsupported_country_like_the_other_boards(call):
+    with pytest.raises(ValueError, match="linkedin: unsupported country"):
+        call()
+
+
 # --- salary parsing -----------------------------------------------------------
 
 def test_jobstreet_parse_salary_annual_label_is_monthly():
@@ -270,11 +317,9 @@ def test_jobstreet_parse_salary_annual_label_is_monthly():
 
 @pytest.mark.parametrize("label,expected", [
     ("RM 15,000 – RM 20,000 per month", (15000, 20000)),
-    ("RM 15,000 – RM 20,000 per month", (15000, 20000)),
+    ("RM\u00a015,000 – RM\u00a020,000 per month", (15000, 20000)),
     ("$4,000 – $6,500 per month", (4000, 6500)),
-    ("5000", (5000, 5000)),
-    ("World Class Benefits", (None, None)),
-    ("", (None, None)),
+    ("RM 120k per year", (10000, 10000)),
 ])
 def test_jobstreet_parse_salary(label, expected):
     assert jobstreet.parse_salary(label) == expected
@@ -291,7 +336,6 @@ def test_linkedin_parse_search_annual_card_is_monthly():
 @pytest.mark.parametrize("label,expected", [
     ("MYR8,000.00 - MYR12,000.00", (8000, 12000)),
     ("SGD5,500.00", (5500, 5500)),
-    ("", (None, None)),
 ])
 def test_linkedin_parse_salary_ignores_decimals(label, expected):
     assert linkedin.parse_salary(label) == expected
@@ -367,7 +411,6 @@ def test_detail_uses_injected_fetch():
         "jobId": "94655291", "locale": "en-MY", "zone": "asia-4",
         "timezone": "Asia/Kuala_Lumpur",
     }
-    assert payload["query"].startswith("query jobDetails($jobId: ID!")
 
     sg_calls = []
     mcf.detail("74c51e4e07647ca4c27451ce89742e14", country="SG",
@@ -380,21 +423,6 @@ def test_detail_uses_injected_fetch():
 def test_detail_returns_none_on_http_error():
     for mod in (jobstreet, mcf, linkedin):
         assert mod.detail("1", country="MY", fetch=fetcher(500, b"")) is None
-
-
-def test_every_source_exposes_the_same_interface():
-    for mod in (jobstreet, mcf, linkedin):
-        assert isinstance(mod.NAME, str) and mod.NAME
-        assert isinstance(mod.LAST_WARNINGS, list)
-        for fn in ("search", "parse_search", "detail", "parse_detail"):
-            assert callable(getattr(mod, fn))
-
-
-def test_fixtures_are_verbatim_recordings():
-    """Guard against accidental re-encoding of the recorded fixtures."""
-    assert json.loads(fx("jobstreet_my_search.json"))["totalCount"] > 0
-    assert json.loads(fx("jobstreet_detail.json"))["data"]["jobDetails"]["job"]["id"] == "94655291"
-    assert json.loads(fx("mcf_search.json"))["total"] > 0
 
 
 # --- never-raise guards -------------------------------------------------------

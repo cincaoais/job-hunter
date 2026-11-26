@@ -2,9 +2,9 @@
 
 Compiled 2026-09; statutory figures drift — re-verify any number before quoting it precisely.
 
-Headings follow `markets/_template.md`. Unmarked facts carry over from the
-July 2026 notes or come from the 2026-09 compilation; named sources are in
-parentheses. Contract or legal questions: general information, then
+Headings follow `markets/_template.md`. Unmarked facts come from the 2026-09
+compilation and carry no named source: re-verify before quoting. Named
+sources are in parentheses. Contract or legal questions: general information, then
 suggest a qualified professional (SKILL.md).
 
 ## 1. Boards & channels
@@ -27,11 +27,11 @@ suggest a qualified professional (SKILL.md).
 - **seekAI ranking**: JobStreet's seekAI ranks applicants on resume + JD +
   the employer's past behaviour, awards a "Top Applicant" badge, and runs
   a "predictive approachability" signal driven by profile completeness and
-  activity (2026-09 notes — verify). Profile completeness is a ranking
+  activity (unverified — look up before quoting). Profile completeness is a ranking
   input — fill every structured field and stay active
   (`profile-optimizer.md` §3).
-- SEEK unified the JobStreet/JobsDB platforms in Feb 2024; one matching
-  engine sits behind the MY, SG, PH and ID brands.
+- SEEK unified the JobStreet/JobsDB platforms in Feb 2024 (unverified); one
+  matching engine sits behind the MY, SG, PH and ID brands.
 
 ## 2. Agencies
 
@@ -45,14 +45,20 @@ suggest a qualified professional (SKILL.md).
 
 ## 3. Salary sources
 
-- **Agency salary guides**: Hays Asia Salary Guide 2026, Robert Walters
-  Salary Survey 2026, Michael Page Salary Guide 2026 — read the Malaysia
-  tables for the role and level.
+- **Agency salary guides**: Hays, Robert Walters, Michael Page, Randstad —
+  the newest edition (queries in §12); read the Malaysia tables for the role
+  and level.
 - **JobStreet salary labels** on postings — the employer's posted band for
   that role; the single-number field is matched against it (§5).
-- **Benchmarks**: fresh-graduate median ~RM3,085, Kuala Lumpur ~RM3,435;
-  unemployment 2.9%, skills-related underemployment 35.2% (Malay Mail,
-  Aug 2026).
+- **NodeFlair and Glassdoor** — user-submitted tech salaries by role and
+  company; small samples, treat as anecdote unless NodeFlair states its
+  sample (`company-dossier.md`, `offer-coach.md`).
+- **Benchmarks**: fresh-graduate median ~RM3,085, Kuala Lumpur ~RM3,435,
+  unemployment 2.9% (unverified — not on the page cited; look up before
+  quoting); skills-related underemployment 35.2% (Malay Mail,
+  Aug 2026, as of 2026-08). Not software-specific: a floor for a first
+  role, not the market for a role with experience. `market.md` §3 and §5 win
+  when they hold a newer figure.
 - Search live for role, level and city and cite it; never quote a range
   from memory (`offer-coach.md` §3).
 
@@ -60,8 +66,8 @@ suggest a qualified professional (SKILL.md).
 
 | Item | Norm |
 |---|---|
-| Length | At most ~2 pages |
-| Photo | Optional for tech roles; local firms and client-facing financial services expect or welcome it — decide with the photo decision matrix (`resume-revamp.md` Step 3) |
+| Length | One source: `resume-builder.md` |
+| Photo | Optional for tech roles; local firms and client-facing financial services expect or welcome it — decide with the photo rule (`resume-revamp.md` Step 3) |
 | IC number | Never on the resume |
 | Expected salary | Never on the resume — it belongs in the form field (§5) or the interview |
 | Work status | One line where it matters (§9) |
@@ -93,7 +99,7 @@ suggest a qualified professional (SKILL.md).
 Purpose: recognize a below-floor offer or an illegal clause on sight. The
 Employment Act covers all employees since the 2022 amendments.
 
-| Floor (Employment Act 1955, as amended 2022) | Number |
+| Floor (Employment Act 1955, as amended 2022; the minimum wage has its own order) | Number |
 |---|---|
 | Minimum wage | RM1,700/month (from Feb 2025) |
 | Normal working hours | Max 45 h/week; OT paid ≥1.5× weekday (higher on rest days / public holidays) — OT provisions cover wages ≤ RM4,000 |
@@ -106,10 +112,9 @@ Employment Act covers all employees since the 2022 amendments.
 | Contributions (EPF Act 1991; SOCSO and EIS under their own Acts) | Rate |
 |---|---|
 | EPF, SOCSO, EIS | EPF: employee 11%, employer 12–13%; SOCSO + EIS mandatory from day one — "no EPF during probation" is illegal |
-| EPF for foreign workers | Employee 2%, employer 2%, from October 2025 wages (2026-09 notes — verify) |
+| EPF for foreign workers | Employee 2%, employer 2%, from October 2025 wages (unverified — look up before quoting) |
 
-**Gig work**: the Gig Workers Act is in force from 31 Mar 2026 (2026-09
-notes — verify). A gig, platform or freelance arrangement is not an
+**Gig work**: the Gig Workers Act is in force from 31 Mar 2026 (unverified — look up before quoting). A gig, platform or freelance arrangement is not an
 employment contract — check which law covers it before comparing offers.
 
 **Contract red flags** — employer keeps original certificates or passport
@@ -143,8 +148,7 @@ contract offered; EPF/SOCSO missing from the payslip.
   labelled estimate in true annual comp (`offer-coach.md` §2).
 - Tech MNCs and startups often pay a performance bonus instead — worth
   asking at offer stage.
-- EPF applies to bonuses and the 13th month — they count as wages (2026-09
-  notes — verify). Rates on bonus pay are not compiled here; check KWSP's
+- EPF applies to bonuses and the 13th month — they count as wages (unverified — look up before quoting). Rates on bonus pay are not compiled here; check KWSP's
   current table before computing true annual comp.
 
 ## 9. Work authorization signals
@@ -180,8 +184,8 @@ items below are practitioner norms; confirm locally with the recruiter.
 - **Language**: English for most tech and MNC rounds; Bahasa Malaysia or
   Mandarin may appear at local firms — ask which language the round runs in
   (practitioner norm — confirm locally).
-- **AI-tool policy**: set per company and round; ask before a coding or
-  take-home round whether AI assistance is allowed (practitioner norm —
+- **Tools and references policy**: set per company and round; ask before a
+  practical round what tools and references it allows (practitioner norm —
   confirm locally).
 - **Source**: none official for Malaysia; every bullet above is a practitioner
   norm, not a verified rule.
@@ -193,7 +197,7 @@ items below are practitioner norms; confirm locally with the recruiter.
   the interview stage the right is to decline gracefully, not to
   complain — and an interviewer who pushes hard is data about the
   employer. Once employed, EA s.69F gives JTK a route for discrimination
-  disputes (2026-09 notes — verify).
+  disputes (unverified — look up before quoting).
 - Answer-and-pivot frame: `interview-prep.md` (Question banks, curveballs).
 - What does carry legal weight before signing: the §6 floors and
   contract red flags — EPF from day one, pay at or above the minimum
@@ -207,3 +211,21 @@ items below are practitioner norms; confirm locally with the recruiter.
 - Discrimination once employed: JTK under EA s.69F (§10).
 - Knowing these exist is usually enough leverage; for a real dispute, give
   general information and suggest a qualified professional (SKILL.md).
+
+## 12. Recurring sources
+
+Publishers that release on a schedule. Run each query, read the newest
+edition, record it in `market.md` §3 (`market-pulse.md`). The global sources
+(developer surveys, hiring practice) are in `markets/_template.md` §12.
+
+| Publisher | What it answers | Query for the newest edition |
+|---|---|---|
+| Randstad Malaysia — Talent and Salary Outlook | MY salary bands by role, hiring themes | `site:randstad.com.my market outlook salary guide` |
+| Hays — Asia Salary Guide | Min–max bands by role, MY and SG | `Hays Asia Salary Guide Malaysia Singapore technology` |
+| Robert Walters — salary survey, hiring guides | Pay benchmarks, tech hiring trends (the MY guide may be gated) | `site:robertwalters.com.my salary survey technology` |
+| Michael Page — salary guide | Mid-to-senior bands | `site:michaelpage.com.my salary guide` |
+| NodeFlair — tech salary report | Tech pay by role and seniority; AI-skill premium (SG-led) | `NodeFlair annual tech salary report Singapore Malaysia` |
+| Jobstreet by SEEK — AI Gauge, job-ad reports | Share of job ads naming AI skills; MY job-ad volume | `Jobstreet AI Gauge job ads AI skills`; `Jobstreet Malaysia job ads year-on-year` |
+| PwC — Global AI Jobs Barometer | AI share of postings, wage premium, by country (the PwC pages may refuse automated fetches; use press coverage and label it medium) | `PwC Global AI Jobs Barometer Malaysia` |
+| PIKOM — Economic and Digital Job Market Outlook | MY digital job market and pay forecasts; its pay tables run from all digital roles by level (2025 edition: Table 1) through by industry (Table 4, with an IT-software row) to by position (Table 12, technical positions) — name the table used | `PIKOM Economic and Digital Job Market Outlook` |
+| DOSM — Graduates Statistics; Labour Force Survey | Graduate and youth unemployment, underemployment; duration of unemployment, the nearest official figure for how long a search takes (not software-specific) | `site:dosm.gov.my graduates statistics`; `site:dosm.gov.my labour force survey duration of unemployment` |

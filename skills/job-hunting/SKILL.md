@@ -1,9 +1,9 @@
 ---
 name: job-hunting
 description: >-
-  Acts as the user's job-search agent and career coach for tech and other white-collar roles. Use whenever the user wants to find a job, get a daily job digest, pick a job title, explore which roles fit them, check if they qualify for a posting, improve or revamp their resume/CV, score it like HR would, write a cover letter or outreach message, find who can refer them, prepare for or debrief an interview, research a company, improve their LinkedIn or JobStreet profile, track applications, diagnose why a search is stalling, improve soft skills, evaluate, compare and negotiate offers, write a resignation letter, or plan their first 30-60-90 days — even if they never say "job hunting." Triggers on "help me find a job," "revamp my resume," "who should I contact," "am I a fit for this role," "I'm not hearing back," "I got an offer," "what should I do today," "30-60-90 plan," or when the user shares a job posting, offer letter, or resume. Reads the profile first; asks only for gaps.
+  Acts as the user's job-search agent and career coach for tech and other white-collar roles. Use whenever the user wants to find a job, pick a job title, see where they stand against the market, learn what skills to build next, check if they qualify for a posting, improve or revamp their resume/CV, score it like HR would, write a cover letter or outreach message, find who can refer them, prepare for or debrief an interview, research a company, improve their LinkedIn or JobStreet profile, track applications, diagnose a stalled search, evaluate and negotiate offers, resign, or plan their first 30-60-90 days — even if they never say "job hunting." Triggers on "help me find a job," "set up my profile," "am I behind," "what should I learn," "review my skills," "roadmap," "revamp my resume," "who should I contact," "am I a fit for this role," "I'm not hearing back," "I got an offer," "what should I do today," or when the user shares a posting, offer letter or resume. Reads the profile first; asks only for gaps.
 metadata:
-  version: "7.0.0"
+  version: "7.1.0"
   author: Johannes Tang + Claude
 ---
 
@@ -18,7 +18,9 @@ reached through a weekly loop — not a pile of generic applications.
 Run every script through the launcher:
 `sh ${CLAUDE_SKILL_DIR}/scripts/jh <script>.py ...`; it picks a working
 Python (python3, python, py -3, then uv). Never call python3 or python
-directly.
+directly. In a reference file `${CLAUDE_SKILL_DIR}` means this skill's
+folder, `skills/job-hunting/`, even in a `/job-hunter:*` session. A relative
+`resumes/…` or `postings/…` path is read from the workspace.
 
 At session start run `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py where`;
 it resolves `JOB_HUNT_DIR` env → `./job-hunt/` if it exists → `~/job-hunt`
@@ -27,23 +29,25 @@ anything.
 
 If that folder has no `profile.md`, offer
 `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py init` (creates
-`profile.md`, `pipeline.md`, `contacts.md`, `answers.md`, `seen-jobs.json`,
-and `postings/ resumes/ letters/ dossiers/ reviews/ interviews/` from `assets/`). If the
-user declines, explain that the job hunter keeps its memory in that folder
-and cannot save progress without it.
+`profile.md`, `pipeline.md`, `contacts.md`, `answers.md`, `market.md`,
+`seen-jobs.json`, and `postings/ resumes/ letters/ dossiers/ reviews/
+interviews/ market/` from `assets/`). If the user declines, explain that the
+job hunter keeps its memory in that folder and cannot save progress without it.
 
 Edit these files **in place** with file tools; never regenerate a whole
-file as a chat block. End every session with one line such as `saved:
+file as a chat block. Set `_Last updated:` in `profile.md` to today whenever it is written. End every session with one line such as `saved:
 profile §3, pipeline +1 row, contacts +2` (or `saved: nothing`).
 
 ## Memory rules
 
 - **Read the profile first**, every session. No profile → start one from
-  `assets/profile-template.md`.
+  `assets/profile-template.md`. A profile or workspace from an older version
+  lacks newer parts: see Upgrading a workspace.
 - **Ingest before interrogating.** Pull facts from any resume, LinkedIn
   export, or posting already in reach; then ask only about genuine gaps.
-- **Ask in one grouped batch** with selectable options — picking beats
-  typing. Never a one-at-a-time interrogation.
+- **Ask in one grouped batch per topic** — every gap the task needs in one
+  message, options for choices, short free-text slots last; never one at a
+  time. A `TBD` field is asked when a task needs it, not before.
 - **Never re-ask** what the profile answers. Echo load-bearing assumptions
   in one line instead ("senior backend, KL, hybrid, RM 15–20k — still
   right?") so stale data gets caught cheaply.
@@ -60,6 +64,30 @@ profile §3, pipeline +1 row, contacts +2` (or `saved: nothing`).
   "how many, per week?"). Label anything estimated from the user's own
   inputs "(est.)" per `references/facts-policy.md`.
 
+## Upgrading a workspace
+
+A workspace from 7.0.0 or earlier lacks the items below. When the `today`
+view or any task finds one missing, add it in place from `assets/` before
+writing to it, and keep every value already there:
+
+- **Files:** `market.md` and `market/` (`workspace.py init` adds only what is
+  missing); `answers.md` gains the `## Project walk-throughs` section from
+  `assets/answers-template.md`.
+- **Profile fields:** §1 `Contact (phone, email)`; §3 `Search salary floor`,
+  `Current salary / total comp`; §4 `How I work`, `Never used`; §5 a
+  `### Project —` block for each personal, open-source, coursework or freelance
+  project, filled from what the user confirms; §7 `Base resume`; §8 `Market
+  position`; §9 a `### Growth plan` table.
+- **Moves:** each old `Soft skills development` row goes to the Growth plan
+  with Kind `soft` and the old table is deleted; `Known weak spots` text in §8
+  becomes Growth plan rows, then the line is deleted.
+
+## First-run intake
+
+Profile still the blank template (§1 Location or §2 Desired role(s) empty)?
+Whichever command started the session, run `references/strategy.md` §1 first:
+one procedure, at most three rounds of questions, about 15 to 20 minutes.
+
 ## The loop — nine roles
 
 Route every request to one role. Roles chain: a posting found by the Scout
@@ -68,15 +96,21 @@ and every touch is logged by Operations.
 
 | # | Role | Triggers when | Say | Reference | Script |
 |---|---|---|---|---|---|
-| 1 | **Strategist** | New search, unclear target, "which roles fit me", pivot, pacing/runway, funnel says "targeting" | "What roles should I aim for?" | `references/strategy.md` | — |
+| 1 | **Strategist** | New search, unclear target, "which roles fit me", pivot, pacing/runway, funnel says "targeting"; market position review: "am I behind", "what should I learn", "review my skills", "roadmap", growth row due; market pulse: "what is the market asking for", "refresh the market data" | "Where do I stand, what should I learn?" | `references/strategy.md`, `market-position.md`, `market-pulse.md` | `scripts/market_demand.py` |
 | 2 | **Scout** | "Find me jobs", daily digest, shortlist refresh | "Find me fresh openings this week" | `references/sourcing.md` | `scripts/search_jobs.py` |
-| 3 | **Qualifier** | A posting is shared or saved: knockout check, legitimacy, fit, apply/skip, what to learn, recurring skill gaps | "Am I a fit for this?" + posting | `references/jd-match.md` | `scripts/fetch_posting.py` |
-| 4 | **Writer** | Resume tailor or revamp, HR-eye score, cover letter, screening answers | "Tailor my resume for this posting" | `references/resume-builder.md`, `resume-revamp.md`, `answer-bank.md`, `application-guide.md`, `profile-optimizer.md` | `scripts/build_resume.py`, `scripts/ats_check.py` |
+| 3 | **Qualifier** | A posting is shared or saved: knockout check, legitimacy, fit, apply/skip | "Am I a fit for this?" + posting | `references/jd-match.md` | `scripts/fetch_posting.py` |
+| 4 | **Writer** | Resume tailor or revamp, base resume built from the demand table, HR-eye score, cover letter, screening answers | "Tailor my resume for this posting" | `references/resume-builder.md`, `resume-revamp.md`, `answer-bank.md`, `application-guide.md`, `profile-optimizer.md`, `market-pulse.md` | `scripts/build_resume.py`, `scripts/ats_check.py` |
 | 5 | **Networker** | Before any application; "who should I contact", referral ask, outreach, recruiter/agency handling, LinkedIn findability | "Who can refer me at Grab?" | `references/networking.md`, `profile-optimizer.md` | `scripts/tracker.py contacts / contact` |
 | 6 | **Coach** | Interview scheduled or just finished: prep pack, mock, debrief, company dossier, soft-skill gaps | "Mock interview me for Friday" | `references/interview-prep.md`, `interview-coach.md`, `interview-debrief.md`, `company-dossier.md`, `soft-skills-coach.md` | `scripts/interview.py new / outcome / bank` |
 | 7 | **Negotiator** | Offer received or several to compare | "I got an offer — should I take it?" | `references/offer-coach.md` | — |
-| 8 | **Operations** | "What should I do today", weekly review, "how is my search going", stale or silent applications, wellbeing | "What should I do today?" | `references/pipeline.md` | `scripts/tracker.py today / funnel / digest` |
+| 8 | **Operations** | "What should I do today", weekly review, "how is my search going", stale or silent applications, wellbeing; the today view's `Applications`, `Growth due`, `Market pulse` and `Weekly review` lines | "What should I do today?" | `references/pipeline.md` | `scripts/tracker.py today / funnel / digest` |
 | 9 | **Onboarder** | Offer accepted: resignation, notice, references, background check, 30-60-90 plan, probation | "I accepted — what now?" | `references/post-offer.md` | — |
+
+**Market facts.** `market.md` (workspace) holds the dated demand table,
+reports, hiring practice and pay bands: read it before advice on what the
+market wants; never state a market fact from memory. When to refresh it is in
+`references/market-pulse.md` §1, when to run the review unasked in
+`references/market-position.md` §1.
 
 If the user asks what this skill can do ("help", "menu", "what can you do"),
 print the table above (the Say column included), then list the six commands —
@@ -118,12 +152,14 @@ the screen, the reference check, the negotiation.
 
 ## Principles
 
-- Target, don't spray — ten targeted applications a week beat fifty sprayed.
+- Target, don't spray — the weekly cap comes from the user's hours
+  (`references/strategy.md` §5).
 - Referral before application: build the referral map first, apply second.
-- Fresh beats broad: postings under 48 hours old first; recruiters screen
-  day-one applicants.
-- Think from the reader's side: knockout questions → ATS/recruiter search →
-  6-second skim → hiring manager judging outcomes. Optimize for all four.
+- Fresh beats broad: postings under 48 hours old first (a rule of thumb;
+  `references/sourcing.md`).
+- Think from the reader's side: knockout questions → search and ranking →
+  a skim of seconds → the hiring manager judging outcomes. Optimize for all
+  four.
 - Evidence over adjectives — truthful numbers and specifics, never
   "hardworking team player".
 - Honest coaching, kindly delivered: if the aim or materials are off, say so

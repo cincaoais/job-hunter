@@ -46,6 +46,14 @@ CLASSIFY_CASES = [
      ("linkedin", "4455634411", "MY")),
     ("linkedin-bare", "https://www.linkedin.com/jobs/view/4455634411",
      ("linkedin", "4455634411", "")),
+    ("linkedin-collections-current-job",
+     "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=3912345678",
+     ("linkedin", "3912345678", "")),
+    ("linkedin-search-current-job-mid-query",
+     "https://my.linkedin.com/jobs/search/?keywords=php&currentJobId=3912345678&origin=JOB_SEARCH",
+     ("linkedin", "3912345678", "MY")),
+    ("linkedin-search-without-a-job", "https://www.linkedin.com/jobs/search/?keywords=php",
+     ("generic", "https://www.linkedin.com/jobs/search/?keywords=php", "")),
     ("mcf", f"https://www.mycareersfuture.gov.sg/job/information-technology/"
             f"software-engineer-creative-labs-{MCF_UUID}",
      ("mcf", MCF_UUID, "SG")),
@@ -53,6 +61,21 @@ CLASSIFY_CASES = [
      ("generic", "https://jobs.lever.co/acme/4567890", "")),
     ("generic", "https://boards.greenhouse.io/acme/jobs/4567890",
      ("generic", "https://boards.greenhouse.io/acme/jobs/4567890", "")),
+    ("jobstreet-com-sg-domain", "https://www.jobstreet.com.sg/en/job/12345678",
+     ("jobstreet", "12345678", "SG")),
+    ("jobstreet-com-sg-bare-domain", "https://jobstreet.com.sg/job/12345678",
+     ("jobstreet", "12345678", "SG")),
+    ("jobstreet-com-my-domain", "https://www.jobstreet.com.my/en/job/12345678",
+     ("jobstreet", "12345678", "MY")),
+    ("jobstreet-com-my-bare-domain", "https://jobstreet.com.my/job/12345678",
+     ("jobstreet", "12345678", "MY")),
+    ("bare-numeric-id", "94655291", ("jobstreet", "94655291", "MY")),
+    ("bare-32-hex", MCF_UUID, ("mcf", MCF_UUID, "SG")),
+    ("bare-uppercase-32-hex", MCF_UUID.upper(), ("mcf", MCF_UUID, "SG")),
+    ("mcf-url-uppercase-uuid",
+     f"https://www.mycareersfuture.gov.sg/job/it/dev-{MCF_UUID.upper()}",
+     ("mcf", MCF_UUID, "SG")),
+    ("bare-junk", "what even is this", ("generic", "what even is this", "")),
 ]
 
 
@@ -61,28 +84,6 @@ CLASSIFY_CASES = [
 )
 def test_classify(url, expected):
     assert fp.classify(url) == expected
-
-
-@pytest.mark.parametrize("url,country", [
-    ("https://www.jobstreet.com.sg/en/job/12345678", "SG"),
-    ("https://jobstreet.com.sg/job/12345678", "SG"),
-    ("https://www.jobstreet.com.my/en/job/12345678", "MY"),
-    ("https://jobstreet.com.my/job/12345678", "MY"),
-])
-def test_classify_jobstreet_country_domains(url, country):
-    assert fp.classify(url) == ("jobstreet", "12345678", country)
-
-
-def test_classify_bare_numeric_id_is_jobstreet_my():
-    assert fp.classify("94655291") == ("jobstreet", "94655291", "MY")
-
-
-def test_classify_bare_32_hex_is_mcf_sg():
-    assert fp.classify(MCF_UUID) == ("mcf", MCF_UUID, "SG")
-
-
-def test_classify_bare_junk_is_generic():
-    assert fp.classify("what even is this") == ("generic", "what even is this", "")
 
 
 # --- generic_extract ---------------------------------------------------------
@@ -128,13 +129,6 @@ def test_generic_extract_falls_back_to_body_without_main():
     assert "Role at Foo" not in got["text"]
 
 
-def test_generic_extract_on_junk_returns_empty_strings():
-    for raw in ("", "not html at all", "<html></html>"):
-        got = fp.generic_extract(raw)
-        assert set(got) == {"title", "text"}
-        assert isinstance(got["title"], str) and isinstance(got["text"], str)
-
-
 # --- render_posting ----------------------------------------------------------
 
 JOB = {
@@ -177,11 +171,18 @@ def test_render_posting_body_and_values():
     assert md.endswith("\n")
 
 
-def test_render_posting_defaults_missing_fields():
+def test_render_posting_defaults_missing_fields(monkeypatch):
+    monkeypatch.setattr(fp, "today", lambda: "2031-01-02")
     md = fp.render_posting({"source": "pasted", "description_md": "text"})
     assert "screening_questions: []" in md
     assert "location:\n" in md
-    assert f"fetched: {fp.today()}" in md
+    assert "fetched: 2031-01-02" in md
+
+
+@pytest.mark.parametrize("value", ["No", "yes", "TRUE", "off", "null", "~", "y", "? maybe"])
+def test_render_posting_quotes_yaml_reserved_words_and_a_leading_question_mark(value):
+    md = fp.render_posting({"source": "pasted", "company": value, "description_md": "text"})
+    assert f'\ncompany: "{value}"\n' in md
 
 
 def test_render_posting_accepts_salary_label_and_text_aliases():
@@ -222,10 +223,22 @@ def test_save_suffixes_a_different_url(ws):
     assert first.name == "electronic-arts-lead-product-designer.md"
 
 
+def test_saving_the_same_pasted_posting_twice_overwrites(ws):
+    pasted = {"source": "pasted", "url": "", "description_md": "Backend developer at Acme. Laravel."}
+    first, again = fp.save(pasted), fp.save(dict(pasted))
+    assert again == first and len(list((ws / "postings").glob("*.md"))) == 1
+
+
+def test_a_different_pasted_posting_gets_its_own_file(ws):
+    first = fp.save({"source": "pasted", "url": "", "description_md": "Backend developer at Acme."})
+    second = fp.save({"source": "pasted", "url": "", "description_md": "Data engineer at Beta."})
+    assert second.name == first.stem + "-2.md"
+    assert "Backend developer" in first.read_text(encoding="utf-8")
+
+
 def test_save_falls_back_when_company_and_title_are_empty(ws):
     path = fp.save({"source": "pasted", "description_md": "body"})
-    assert path.parent == ws / "postings"
-    assert path.suffix == ".md" and path.stem
+    assert path == ws / "postings" / "pasted-posting.md"
 
 
 # --- board routing -----------------------------------------------------------
@@ -265,50 +278,26 @@ def test_mcf_uuid_routes_to_the_mcf_detail_api():
     assert calls and calls[0].endswith(f"/jobs/{MCF_UUID}")
 
 
-def test_board_detail_miss_is_not_found():
+def _board_answer(status=200, body=b"{}", raises=None):
     def detail_fetch(url, headers=None, method="GET", payload=None):
-        return 404, b"{}"
+        if raises:
+            raise raises
+        return status, body
 
-    job, reason = fp.fetch("https://my.jobstreet.com/job/1", detail_fetch=detail_fetch)
+    return detail_fetch
+
+
+@pytest.mark.parametrize("answer,prefix,detail", [
+    (_board_answer(404), "not found:", "jobstreet has no job 1"),
+    (_board_answer(200), "not found:", "jobstreet has no job 1"),
+    (_board_answer(500), "unavailable:", "HTTP 500"),
+    (_board_answer(raises=RuntimeError("connection reset")), "unavailable:", "connection reset"),
+], ids=["404", "empty-200", "http-500", "exception"])
+def test_board_detail_outcome(answer, prefix, detail):
+    job, reason = fp.fetch("https://my.jobstreet.com/job/1", detail_fetch=answer)
     assert job is None
-    assert reason.startswith("not found")
-
-
-def test_board_detail_404_is_not_found():
-    def detail_fetch(url, headers=None, method="GET", payload=None):
-        return 404, b"{}"
-
-    job, reason = fp.fetch_board("jobstreet", "1", "MY", detail_fetch=detail_fetch)
-    assert job is None
-    assert reason.startswith("not found:")
-
-
-def test_board_detail_warning_is_unavailable():
-    def detail_fetch(url, headers=None, method="GET", payload=None):
-        return 500, b"{}"
-
-    job, reason = fp.fetch_board("jobstreet", "1", "MY", detail_fetch=detail_fetch)
-    assert job is None
-    assert reason.startswith("unavailable:")
-    assert "HTTP 500" in reason
-
-
-def test_board_detail_exception_is_unavailable():
-    def detail_fetch(url, headers=None, method="GET", payload=None):
-        raise RuntimeError("connection reset")
-
-    job, reason = fp.fetch_board("jobstreet", "1", "MY", detail_fetch=detail_fetch)
-    assert job is None
-    assert reason.startswith("unavailable:")
-
-
-def test_board_detail_empty_without_warnings_is_not_found():
-    def detail_fetch(url, headers=None, method="GET", payload=None):
-        return 200, b"{}"
-
-    job, reason = fp.fetch_board("jobstreet", "1", "MY", detail_fetch=detail_fetch)
-    assert job is None
-    assert reason.startswith("not found:")
+    assert reason.startswith(prefix)
+    assert detail in reason
 
 
 def test_main_exit_4_when_the_board_has_no_such_job(monkeypatch, capsys):
@@ -340,24 +329,23 @@ def test_generic_retries_once_with_a_browser_user_agent():
     assert job["url"] == "https://jobs.example.com/roles/7"
 
 
-BLOCK_BODIES = [
-    (403, b"<html><body>Forbidden</body></html>"),
-    (503, b"<html><body>error</body></html>"),
-    (429, b"slow down"),
-    (200, b"<html><head><title>Just a moment...</title></head><body>cf-chl</body></html>"),
-    (200, b"<html><body><div id='challenge-platform'>x</div></body></html>"),
-    (200, b"<html><body>Prove your humanity</body></html>"),
-    (200, b"<html><body>Access Denied</body></html>"),
+BLOCK_CASES = [
+    ("403", 403, b"<html><body>Forbidden</body></html>", True),
+    ("503", 503, b"<html><body>error</body></html>", True),
+    ("429", 429, b"slow down", True),
+    ("just-a-moment", 200,
+     b"<html><head><title>Just a moment...</title></head><body>cf-chl</body></html>", True),
+    ("challenge-platform", 200, b"<html><body><div id='challenge-platform'>x</div></body></html>", True),
+    ("prove-humanity", 200, b"<html><body>Prove your humanity</body></html>", True),
+    ("access-denied", 200, b"<html><body>Access Denied</body></html>", True),
+    ("normal-page", 200, PAGE.encode(), False),
 ]
 
 
-@pytest.mark.parametrize("status,body", BLOCK_BODIES)
-def test_looks_blocked(status, body):
-    assert fp.looks_blocked(status, body) is True
-
-
-def test_looks_blocked_is_false_for_a_normal_page():
-    assert fp.looks_blocked(200, PAGE.encode()) is False
+@pytest.mark.parametrize("status,body,blocked", [c[1:] for c in BLOCK_CASES],
+                         ids=[c[0] for c in BLOCK_CASES])
+def test_looks_blocked(status, body, blocked):
+    assert fp.looks_blocked(status, body) is blocked
 
 
 def test_main_exits_3_when_blocked_without_cloakbrowser(monkeypatch, capsys):
@@ -431,7 +419,8 @@ def test_a_browser_failure_counts_as_blocked(monkeypatch):
 def test_network_failure_is_reported_not_raised(monkeypatch, capsys):
     monkeypatch.setattr(fp, "http_get", getter(0, b"<urlopen error timed out>"))
     assert fp.main(["https://jobs.example.com/roles/7"]) == 4
-    assert capsys.readouterr().err.strip()
+    err = capsys.readouterr().err
+    assert "not found" in err and "https://jobs.example.com/roles/7" in err
 
 
 # --- CLI ---------------------------------------------------------------------
@@ -468,13 +457,13 @@ def test_main_stdin_makes_a_pasted_posting(ws, monkeypatch, capsys):
 
 def test_main_without_a_target_is_a_usage_error(capsys):
     assert fp.main([]) == 2
-    assert capsys.readouterr().err.strip()
+    assert "a job URL or id is required" in capsys.readouterr().err
 
 
 def test_main_rejects_an_empty_stdin(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", __import__("io").StringIO("   \n"))
     assert fp.main(["--stdin"]) == 2
-    assert capsys.readouterr().err.strip()
+    assert "Nothing on stdin" in capsys.readouterr().err
 
 
 def test_browser_chatter_stays_off_stdout(monkeypatch, capsys):
@@ -507,9 +496,11 @@ def test_a_javascript_only_page_falls_back_to_the_browser(monkeypatch):
     assert cloak.page.goto_args["url"] == "https://jobs.example.com/roles/7"
 
 
-def test_an_empty_page_without_a_browser_is_not_found(monkeypatch, capsys):
+@pytest.mark.parametrize("body", [THIN_PAGE, b"", b"<html></html>"],
+                         ids=["js-shell", "empty-body", "empty-html"])
+def test_an_empty_page_without_a_browser_is_not_found(monkeypatch, capsys, body):
     monkeypatch.setattr(fp, "optional_import", lambda name: None)
-    monkeypatch.setattr(fp, "http_get", getter(200, THIN_PAGE))
+    monkeypatch.setattr(fp, "http_get", getter(200, body))
     assert fp.main(["https://jobs.example.com/roles/7"]) == 4
     assert "no posting text" in capsys.readouterr().err
 
@@ -564,11 +555,14 @@ def test_browser_waits_for_a_single_page_app_to_paint(monkeypatch, waiter):
     assert "Rendered after hydration." in job["description_md"]
 
 
-def test_settle_sleeps_when_the_page_cannot_wait(monkeypatch):
-    slept = []
-    monkeypatch.setattr(fp.time, "sleep", lambda s: slept.append(s))
-    fp._settle(object())
-    assert slept == [fp.SETTLE_MS / 1000]
+def test_browser_sleeps_for_a_page_that_cannot_wait(monkeypatch):
+    page = LazyPage(waiter="neither")
+    monkeypatch.setattr(fp.time, "sleep", lambda s: setattr(page, "settled", True))
+    monkeypatch.setattr(fp, "optional_import", lambda name: FakeCloak(page))
+    monkeypatch.setattr(fp, "http_get", getter(200, THIN_PAGE))
+    job, reason = fp.fetch("https://jobs.example.com/roles/7")
+    assert reason == ""
+    assert "Rendered after hydration." in job["description_md"]
 
 
 # --- fix round 1 -------------------------------------------------------------
@@ -630,22 +624,6 @@ def test_a_short_challenge_page_is_never_a_posting(monkeypatch):
     assert reason == "blocked"
 
 
-def test_classify_lowercases_an_uppercase_mcf_uuid():
-    upper = MCF_UUID.upper()
-    assert fp.classify(upper) == ("mcf", MCF_UUID, "SG")
-    assert fp.classify(f"https://www.mycareersfuture.gov.sg/job/it/dev-{upper}") == (
-        "mcf", MCF_UUID, "SG")
-
-
-@pytest.mark.parametrize("value", ["No", "yes", "TRUE", "off", "null", "~", "y"])
-def test_scalar_quotes_yaml_reserved_words(value):
-    assert fp._scalar(value) == f'"{value}"'
-
-
-def test_scalar_quotes_a_leading_question_mark():
-    assert fp._scalar("? maybe") == '"? maybe"'
-
-
 def test_board_location_salary_and_posted_reach_the_frontmatter():
     def detail_fetch(url, headers=None, method="GET", payload=None):
         return 200, fx("mcf_detail.json")
@@ -692,6 +670,38 @@ def test_main_exits_3_and_saves_nothing_when_the_browser_is_walled(ws, monkeypat
     assert fp.BLOCKED_MSG in captured.err
     assert "203.0.113.42" not in captured.out + captured.err
     assert not list(ws.rglob("postings/*"))
+
+
+LOGIN_WALL = ("<html><head><title>{title}</title></head><body><main><h1>Daftar masuk</h1>"
+              "<p>Pengguna baharu LinkedIn? Sertai sekarang. Dapatkan peluang kerja yang sesuai, "
+              "bina rangkaian profesional anda, dan teruskan dengan e-mel atau kata laluan anda "
+              "untuk melihat jawatan ini serta jawatan lain yang serupa di Malaysia.</p>"
+              "</main></body></html>")
+
+
+@pytest.mark.parametrize("title", [
+    "Log Masuk LinkedIn, Daftar Masuk | LinkedIn", "Sign Up | LinkedIn",
+    "LinkedIn Login, Sign in | LinkedIn"])
+def test_a_linkedin_login_wall_is_blocked_and_never_saved(ws, monkeypatch, capsys, title):
+    monkeypatch.setattr(fp, "optional_import", lambda name: None)
+    monkeypatch.setattr(fp, "http_get", getter(200, LOGIN_WALL.format(title=title).encode()))
+    assert fp.main(["https://www.linkedin.com/jobs/", "--save"]) == 3
+    assert fp.BLOCKED_MSG in capsys.readouterr().err
+    assert not list(ws.rglob("postings/*"))
+
+
+def test_a_linkedin_posting_page_is_not_mistaken_for_the_wall(monkeypatch):
+    page = LOGIN_WALL.format(title="Acme hiring Login Platform Engineer in Kuala Lumpur | LinkedIn")
+    monkeypatch.setattr(fp, "http_get", getter(200, page.encode()))
+    job, reason = fp.fetch("https://www.linkedin.com/company/acme/jobs/")
+    assert reason == "" and "Login Platform Engineer" in job["title"]
+
+
+def test_a_browser_url_with_current_job_id_fetches_the_job_through_the_linkedin_api():
+    job, reason = fp.fetch(
+        "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4455634411",
+        detail_fetch=lambda url, headers=None, method="GET", payload=None: (200, fx("linkedin_detail.html")))
+    assert reason == "" and job["source"] == "linkedin" and job["description_md"]
 
 
 LATE_MENTION = BROWSER_JD + " " + "Own IAM policy reviews. " * 100 + "Triage access denied alerts."

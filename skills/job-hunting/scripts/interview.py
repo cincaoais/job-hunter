@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
-    read_table, slugify, today, use_utf8_output, workspace_dir, write_table, write_text_atomic)
+    interview_slug, read_table, today, use_utf8_output, workspace_dir, write_table, write_text_atomic)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ASSETS = SCRIPT_DIR.parent / "assets"
@@ -75,7 +75,7 @@ def find_row(ws: Path, company: str, role: str) -> dict | None:
 
 
 def row_folder(ws: Path, row: dict) -> Path:
-    return ws / "interviews" / (slugify(f"{row['Company']} {row['Role']}") or "interview")
+    return ws / "interviews" / interview_slug(row["Company"], row["Role"])
 
 
 def free_path(folder: Path, stem: str) -> Path:

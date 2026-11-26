@@ -18,8 +18,9 @@ Ask only what the offer letter and profile don't answer:
   learning budget, modality, on-call expectations.
 - **Pressure** — the acceptance deadline, and whether other offers or final
   rounds are still in flight.
-- **Baseline** — current total comp (for the delta) if not already in the
-  profile; the profile's §3 salary expectation.
+- **Baseline** — current total comp (for the delta) from profile §3
+  `Current salary / total comp` (add the line in place if the profile lacks
+  it; never sent to an employer); the profile's §3 salary expectation.
 
 ## 2. Normalize to true annual comp
 
@@ -40,9 +41,9 @@ Employers quote monthly base; offers only compare as annual totals.
 - **Against the profile:** §3 salary expectation, modality, dealbreakers,
   company-size preference; §2 goals — does this role move the positioning
   forward or sideways?
-- **Against the market:** live-search current ranges for the role, level,
-  and city (NodeFlair, Glassdoor, posted bands on MyCareersFuture/
-  JobStreet). Cite what you find.
+- **Against the market:** `market.md` §5 for the level, with its as-of date;
+  then live-search current ranges for the role, level, and city (NodeFlair,
+  Glassdoor, posted bands on MyCareersFuture/JobStreet). Cite what you find.
 - **Multiple offers:** one side-by-side table —
 
 | | Offer A | Offer B |
@@ -63,7 +64,11 @@ Close with an honest verdict — **accept** / **negotiate first** /
   budget, title. Statutory terms and company-wide AWS/13th-month policy
   rarely move; equity bands barely move below senior.
 - **Leverage honestly:** a real competing offer, a market data point, a
-  specific quantified achievement (`facts-policy.md` §6).
+  specific quantified achievement (`facts-policy.md` §6). A junior with
+  under about two years and no competing offer has the `market.md` §5 band
+  and their §5 evidence: ask once, politely, for base inside the band, and
+  negotiate the confirmation criteria, a six-month review date and a
+  learning budget alongside it.
 - **The script:** enthusiasm first, then one specific ask with a reason
   ("market data for [role] in [city] centers on X — can we close the gap on
   base?"), then stop talking. Get the final package in writing before

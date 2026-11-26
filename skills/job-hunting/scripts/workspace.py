@@ -9,8 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import use_utf8_output, workspace_dir
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 FILES = {"profile.md": "profile-template.md", "pipeline.md": "pipeline-template.md",
-         "contacts.md": "contacts-template.md", "answers.md": "answers-template.md"}
-DIRS = ["postings", "resumes", "letters", "dossiers", "reviews", "interviews"]
+         "contacts.md": "contacts-template.md", "answers.md": "answers-template.md",
+         "market.md": "market-template.md"}
+DIRS = ["postings", "resumes", "letters", "dossiers", "reviews", "interviews", "market"]
 
 def init(ws: Path) -> list[str]:
     created = []
@@ -41,6 +42,8 @@ def main(argv):
     if stray:
         print(f"warning: {stray} is above the current folder but the workspace in use is {ws} — "
               f"set JOB_HUNT_DIR to {stray} or start from {stray.parent}", file=sys.stderr)
+    if cmd in ("--help", "-h", "help"):
+        print(__doc__); return 0
     if cmd == "init":
         if stray and not ws.exists() and not os.environ.get("JOB_HUNT_DIR"):
             return 2

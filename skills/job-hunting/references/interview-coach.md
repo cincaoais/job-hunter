@@ -13,9 +13,9 @@ Confirm before starting:
 - **Mode** — `hr-screen`, `behavioral`, `technical`, `coding`,
   `system-design`, `case`, `final`. Match real conventions for that type
   (stage map in `interview-prep.md`).
-- **AI tools** — for `coding` and `technical`: "Are AI tools allowed in the
-  real round?" Policies differ by company and round; practice under the
-  real rule.
+- **Tools and references** — before a practical round: "What tools and
+  references does the real round allow?" Policies differ by company and
+  round; practice under the real rule.
 - **Length** — quick (5 questions) or full (8–10).
 - **Language** — SEA tech interviews usually run in English; practice in the
   language the real interview will use.
@@ -46,7 +46,12 @@ Confirm before starting:
 ## Rubric (anchored 1–5)
 
 Scale 1–5, **anchored** at 1, 3 and 5; summary labels: 1–2 poor,
-3 borderline, 4 solid, 5 outstanding. Score each dimension for the mode:
+3 borderline, 4 solid, 5 outstanding. Score each dimension for the mode.
+Dimensions with no anchor table below use the same anchors read for that
+dimension — 1 absent or wrong, 3 present but shallow, 5 complete, correct and
+standing up to the probe — at the **level of the target role**: a junior's
+system-design answer meets a junior's bar (clear requirements, one workable
+design, one trade-off named), not a staff bar.
 
 | Mode | Dimensions |
 |---|---|
@@ -68,7 +73,7 @@ validated instrument — say so if asked.
 | 5 | Specific and recent, own actions clear, quantified result, survives the follow-up probe |
 
 **STAR checks** per behavioural answer: time split roughly 20 / 10 / 60 / 10
-across Situation / Task / Action / Result — most of the answer is what the
+across Situation / Task / Action / Result (a rule of thumb, no source) — most of the answer is what the
 user did; "I", not "we"; the number lands in the result. Spoken length of
 60–90 seconds is a heuristic, not a rule — long enough for the action,
 short enough to be interrupted.
@@ -80,15 +85,15 @@ short enough to be interrupted.
   it** step (no new dependency):
   - Save the user's solution to a scratch file in the system temp folder,
     never in the job-hunt workspace or `interviews/`; run it only with an
-    already-installed toolchain (`python3`, `node`, `go`, `java`, …), never
-    install anything; if missing, say so and stay with the talk-through.
+    already-installed toolchain for the user's stack (`python3`, `node`,
+    `php`, `go`, `java`, …), never install anything; if missing, say so and stay with the talk-through.
     Delete the file afterwards.
   - Write 3–5 test cases first from the constraints discussed (empty,
     boundary, large), show them, run them; report pass/fail and observed
     output per case, then discuss complexity.
   - Do not fix the user's code during the mock; note the bug and offer a
     re-run after the debrief. Correctness and testing scores cite the run,
-    quoting the failing case. Keep the real round's AI-tools rule (Setup).
+    quoting the failing case. Mirror the real round's tools and references rule (Setup).
 - **system-design** — requirements → high-level design → deep dive →
   trade-offs → scale and reliability.
 - **case / product** — structure → hypotheses → data → recommendation →
@@ -106,7 +111,10 @@ End every mock with:
 1. **Strengths** — what already lands, so it stays.
 2. **Weak areas** — each with one concrete drill (e.g. "rewrite the outage
    story as STAR with the 0.4% number up front; we re-run it next session").
-3. **Save** —
+3. **Save** — practice only (no pipeline row, no real company): skip
+   `interview.py new`, give the scorecard in chat and say nothing was saved.
+   A real company without a row: add one first (`tracker.py add --company
+   "<X>" --role "<Y>" --stage saved --next "mock practice" --due <date>`).
    - Create the scorecard with
      `sh ${CLAUDE_SKILL_DIR}/scripts/jh interview.py new --kind mock --company "<X>" --role "<Y>" --round-type <mode>`;
      fill `## Scores` (`# | Question | Theme | Self | Coach | Evidence`),

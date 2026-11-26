@@ -13,14 +13,14 @@ optimize → record.
   search teaser. Pasted text goes on file the same way:
   `sh ${CLAUDE_SKILL_DIR}/scripts/jh fetch_posting.py --stdin --company "<X>" --title "<role>" --save`
   (add `--url <url>` when there is one). Exit 3 means the page is blocked
-  — `sourcing.md` §1, rung 4.
+  — `sourcing.md` §1, rung 3.
 
 ## 1. Extract
 
 From the posting, pull:
 - **Required skills** vs **nice-to-have skills** (postings usually separate
   "requirements" from "advantages/plus points" — keep the split).
-- **Exact keywords and phrasing** an ATS would filter on.
+- **Exact keywords and phrasing** that search and ranking match on.
 - **Seniority** signals (title, years asked, scope described).
 - **Core responsibilities** — what the job actually is day to day.
 - **Hard constraints** if stated: location/onsite, visa/work authorization,
@@ -39,7 +39,7 @@ Check every hard constraint the posting states against the profile:
 |---|---|---|
 | Work authorization (pass / visa) | §1 Work authorization; `answers.md` Work authorization | the posting requires a status the user lacks and will not sponsor ("Singapore Citizen / PR only") |
 | Location / onsite | §1 Location; §3 Work modality, Open to relocation | onsite or hybrid in a place the user will not work in or move to |
-| Years asked | §5 dated roles, summed conservatively (`strategy.md` §3) | the level check reads **reach**; **stretch** is a soft fail |
+| Years asked | §5 dated roles (not project blocks), summed conservatively (`strategy.md` §3) | the posting's years put it at **reach** by the `strategy.md` §3 rule — compute it here when the level check has not run; **stretch** is a soft fail |
 | Licence / certification | §4 Certifications | a required licence or cert the user does not hold; "preferred" is soft |
 | Notice | §1 Availability; `answers.md` Notice period | the posting needs a start sooner than the contractual notice allows (a buyout the contract allows makes it soft — `answer-bank.md` §4) |
 | Salary floor | §3 Salary expectation | the posted maximum is below the user's floor |
@@ -51,14 +51,17 @@ Check every hard constraint the posting states against the profile:
   legitimacy flag already visible (§2), then stop: no score, no resume
   edits, no pipeline row. If the user corrects the profile, update it and
   re-run the check.
+- **A years or skills knockout** gets its shortfall in one line ("asks 3+
+  years; §5 shows 1.1") and one line appended to profile §10 Notes:
+  `Missing: <requirement> — <company>, <date>, knockout: <check>`. Those
+  lines are what `market-position.md` counts.
 - **Soft fails** — "preferred", "advantage", a stretch on years, a salary
   band that only just reaches the floor — go into the §2 report as
   constraint conflicts.
 - **One shot per company** (`sourcing.md` §3) — ignore this posting's own
-  row (the Scout may have saved it already). Another row at the same
-  company at any stage past `saved` in the current search cycle is a hard
-  fail: "skip (knockout: one shot per company)". Another `saved` row at the
-  company is a soft note: pick one.
+  row (the Scout may have saved it). Another row at the company past
+  `saved` within 90 days is a hard fail, "skip (knockout: one shot per
+  company)"; another `saved` row is a soft note: pick one.
 
 ## 2. Score
 
@@ -75,7 +78,9 @@ Then three lists and a verdict:
 - **Missing keywords** — things the user *has* but the resume doesn't say in
   the posting's words. These are free wins.
 - **Real gaps** — requirements the user doesn't meet. Say so plainly;
-  flattery costs interviews.
+  flattery costs interviews. Each ✗ on a **required** requirement also
+  appends `Missing: <requirement> — <company>, <date>, ✗ required` to
+  profile §10 Notes.
 - **Constraint conflicts** — every §1.5 soft fail, if any.
 - **Overall fit: X/10** with an honest verdict, after the cap rule below:
   **apply** / **apply after edits** / **stretch** (apply, but expect the
@@ -97,15 +102,17 @@ means unknown — check the sources in `markets/<cc>.md` §3 before the
 screen. A figure that trips a `sourcing.md` §5 scam signal is a flag, not
 a salary.
 
-**Cap rule:** any legitimacy red flag caps the verdict at **stretch**,
-however high the fit — name the flag that capped it. A scam signal goes
-further: skip, and keep it off the shortlist (`sourcing.md` §5).
+**Cap rule:** any **cap signal** (`sourcing.md` §5) caps the verdict at
+**stretch**, however high the fit — name the signal that capped it. Notes
+only signals (vague scope, no named hiring manager) go in the table, no cap.
+A scam signal goes further: skip, and keep it off the shortlist
+(`sourcing.md` §5).
 
 ## 3. Optimize — truthfully
 
 Propose specific resume edits, each traceable to real experience:
-- **Reword** bullets to mirror the posting's exact phrasing (their "CI/CD",
-  not your "build pipelines").
+- **Reword** bullets to mirror the posting's exact phrasing (their
+  "month-end close", not your "monthly accounting").
 - **Reorder** so the wins this posting cares about come first.
 - **Cut** content this posting doesn't care about.
 - A real gap is never closed by wording: no adding skills, metrics, or
@@ -113,59 +120,24 @@ Propose specific resume edits, each traceable to real experience:
   honestly in the cover letter — not keyword-stuffed.
 
 **Literal-term mirror list** — the 8–12 exact terms a recruiter's Boolean
-search for this role would use: title variants, core tools, certifications,
-domain nouns (`"backend engineer" AND (Go OR Golang) AND PostgreSQL`).
+search for this role would use: title variants, core skills and tools,
+certifications, domain nouns (`"marketing executive" AND (SEO OR "search
+engine optimisation") AND "campaign reporting"`).
 List only terms the user genuinely has; each appears verbatim in the resume
 and on LinkedIn (headline, skills, experience — `profile-optimizer.md` §2).
 A term the user lacks stays under Real gaps.
 
 Show the edits as before → after pairs. Then offer to regenerate the
 tailored resume via `references/resume-builder.md`, and record the posting
-(§5).
+(§4).
 
-## 4. Upskill review — cross-posting mode
-
-Run this when the user asks what to learn ("what should I study to land
-these roles?", career planning between applications) or when the same ✗/~
-keeps recurring across match reports. One posting tells you about that job;
-the pattern across postings tells you what the market is pricing.
-
-1. **Gather requirements** from every posting the user is actually
-   targeting: pipeline entries, recent match reports, current shortlist. If
-   fewer than ~3 postings are on hand, ask the user to paste 2–3
-   representative ones — a heatmap from one JD is just a match report.
-2. **Aggregate into a heatmap** — one row per skill the postings ask for
-   that the profile lacks (✗) or only partially covers (~):
-
-   | Skill | Asked by (n of postings) | Status | Priority |
-
-   Priority weighs how many postings ask for it, ✗ over ~, and how central
-   it is to the target role — a skill every posting requires outranks one
-   nice-to-have mention. Skills the profile already covers stay out; this
-   is a gap map, not an inventory.
-3. **Learning plan for the top 2–4 only** (a ten-item plan is a wish list).
-   Per skill: live-searched resources (course, docs, a build-something
-   project — cited, not from memory), a realistic time estimate at the
-   user's stated pace, and the **provable artifact** that ends the plan — a
-   cert, a shipped repo, production use — because that artifact is what
-   becomes a truthful resume bullet later.
-4. **Route and record.** Soft-skill gaps — mentoring, stakeholder
-   communication, and similar people skills, wherever the posting lists
-   them — go to `references/soft-skills-coach.md`, not this heatmap. Write the chosen
-   goals and artifacts into the profile (the profile.md Soft skills
-   development table for soft skills, a learning-goals note under §8 for
-   technical ones) and end with the closing step (SKILL.md).
-
-A gap closes by learning and proof, never by wording — the heatmap becomes
-resume content only once the artifact exists (`facts-policy.md`).
-
-## 5. Record
+## 4. Record
 
 Record every posting the user will pursue — any verdict except skip.
 
 - The posting is already in `postings/` (§0). Add the row:
-  `sh ${CLAUDE_SKILL_DIR}/scripts/jh tracker.py add --company "<X>" --role "<Y>" --stage saved --source <board or page> --url <url>`
-  and set its Next action and Due in the same call (`--next "…" --due
-  YYYY-MM-DD`, `pipeline.md` §2); put the verdict in `--notes` ("fit 7/10,
-  stretch: repost 45 days").
+  `sh ${CLAUDE_SKILL_DIR}/scripts/jh tracker.py add --company "<X>" --role "<Y>" --stage saved --source <board or page> --url <url> --next "<action>" --due YYYY-MM-DD`
+  (a row without Next action and Due is invisible to the today view,
+  `pipeline.md` §2); put the verdict in `--notes` ("fit 7/10, stretch:
+  repost 45 days").
 - Then the closing step (SKILL.md).

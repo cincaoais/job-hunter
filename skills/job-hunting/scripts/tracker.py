@@ -32,10 +32,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import (  # noqa: E402
-    read_table, slugify, today as today_iso, use_utf8_output, workspace_dir, write_table,
-    write_text_atomic)
+    interview_slug, loads_or_empty, read_table, today as today_iso, use_utf8_output, workspace_dir,
+    write_table, write_text_atomic)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+# Files of the plugin, not of the workspace: a line that points at one prints its real path.
+MARKET_PULSE_GUIDE = SCRIPT_DIR.parent / "references" / "market-pulse.md"
+PROFILE_TEMPLATE = SCRIPT_DIR.parent / "assets" / "profile-template.md"
 
 # --- vocabulary --------------------------------------------------------------
 
@@ -71,8 +74,16 @@ CONTACT_COLUMNS = ["Name", "Company", "Role", "Relationship", "Target role",
 STALE_DAYS = 7
 AUTO_COLD_DAYS = 21
 INTERVIEW_WINDOW_DAYS = 7
+GROWTH_WINDOW_DAYS = 7
+GROWTH_OPEN_STATUSES = frozenset({"planned", "active"})
+MARKET_STALE_DAYS = 30
+REVIEW_STALE_DAYS = 7
+IDLE_DAYS = 14
 
-BENCHMARKS = "cold ~3% interview, referral ~40%, recruiter-inbound ~25% — Ashby 2025/26"
+BENCHMARKS = ("cold ~3% interview, referral ~40%, recruiter-inbound ~25% "
+              "(Ashby, as of 2025/26; the market file, `market.md` §3, may hold a newer figure that wins)")
+# The profile's `Status` on a contact is the last touch sent; contacts.md defines the letters.
+TOUCH_CODES = {"c": "comment", "k": "connect", "m": "message", "f": "follow-up"}
 FRESH_LINE = "run search_jobs.py --days 2 for postings under 48 hours old."
 NOTHING_DUE = "Nothing due — run search_jobs.py --days 2 for fresh postings."
 
@@ -83,8 +94,8 @@ FIX_SCREEN = ("Screens aren't converting: run a mock recruiter screen (interview
 FIX_CLOSE = ("Onsites aren't closing: debrief each final round, run the offer-stage questions, "
              "and rehearse negotiation (offer-coach.md)")
 FIX_TOO_SMALL = "Pipeline too small to diagnose (n<10) — keep logging"
-FIX_HEALTHY = ("No clear leak — hold the cadence: keep 10–20 targeted applications "
-               "and 60/40 outreach per week")
+FIX_HEALTHY = ("No clear leak — hold the cadence: stay within the `Weekly application cap` on your "
+               "profile (it comes from your weekly hours) and keep the 60/40 outreach-to-applications split")
 
 FUNNEL_RULES = """\
 counting rules:
@@ -105,8 +116,34 @@ interviews == 0 -> screen performance; interviews >= 3 and offers == 0 ->
 close; nothing failing -> healthy, hold the cadence.
 """
 
+TODAY_RULES = """\
+when the signal lines print (a new workspace stays quiet), in the order to act on them:
+  Profile upgrade  profile.md has the old `Soft skills development` table or no Growth plan table
+  Applications     the profile has search criteria (§2 desired role or search keywords), and
+                   nothing was logged for 14 days: counted from the newest Applied or Last
+                   touch, or when no row exists from the first search (earliest date in
+                   seen-jobs.json), else the profile's Market position date, else the
+                   earliest reviews/ file name date, else its Last updated date; nothing
+                   when there is none of these
+  Weekly review    the pipeline has rows, and the last review is over 7 days old, or none
+                   exists and the first logged row is over 7 days old
+  Market pulse     the profile has search criteria, and market.md is missing, never
+                   refreshed, or refreshed over 30 days ago
+Rows to fix lists an open row whose stage is not in the list, whose date is not YYYY-MM-DD,
+or that has neither Last touch nor Applied; Last touch falls back to Applied for Stale and
+Auto-cold.
+"""
+
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _REVIEW_LINE_RE = re.compile(r"^_Last weekly review:.*_[ \t]*$", re.M)
+_REVIEW_DATE_RE = re.compile(r"^_Last weekly review:\s*(.*?)_[ \t]*$", re.M)
+_MARKET_DATE_RE = re.compile(r"^_Last refreshed:\s*(.*?)_[ \t]*$", re.M)
+_GROWTH_HEADING_RE = re.compile(r"^#{2,4}\s*growth plan\b", re.I)
+_SOFT_HEADING_RE = re.compile(r"^#{2,4}\s*soft skills development\b", re.I)
+_UPDATED_RE = re.compile(r"^_Last updated:\s*(\d{4}-\d{2}-\d{2})\s*_[ \t]*$", re.M)
+_ANY_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.*)$")
+CRITERIA_LABELS = ("desired role(s)", "search keywords / title variants")
 
 
 # --- small helpers -----------------------------------------------------------
@@ -225,14 +262,231 @@ def set_review_line(ws: Path, iso: str) -> None:
     write_text_atomic(path, out)
 
 
+def _growth_table(profile_md: str) -> tuple[list[str], list[dict]]:
+    """The profile's Growth plan table; empty when it is missing or has no `Due` column."""
+    heading = next((ln.strip() for ln in profile_md.splitlines()
+                    if _GROWTH_HEADING_RE.match(ln.strip())), None)
+    columns, rows = read_table(profile_md, heading) if heading else ([], [])
+    return (columns, rows) if "Due" in columns else ([], [])
+
+
+def profile_upgrade_line(profile_md: str | None) -> str | None:
+    """What a profile made by an older version lacks, in one line; None for a current profile."""
+    if profile_md is None:
+        return None
+    has_table = bool(_growth_table(profile_md)[0])
+    has_old = any(_SOFT_HEADING_RE.match(ln.strip()) for ln in profile_md.splitlines())
+    if has_table and not has_old:
+        return None
+    what = ("the old `Soft skills development` table beside the Growth plan" if has_table
+            else "the old `Soft skills development` table and no `Growth plan` table" if has_old
+            else "no `Growth plan` table")
+    steps = ([] if has_table else [f"add the Growth plan table from `{PROFILE_TEMPLATE}` §9"]
+             + (["move the old rows into it (Kind `soft`) and delete the old table"] if has_old else []))
+    return f"profile.md has {what} — " + ", then ".join(steps)
+
+
+def has_search_criteria(profile_md: str) -> bool:
+    """True when the profile names a desired role or search keywords (a template hint or TBD does not count)."""
+    for line in profile_md.splitlines():
+        m = _FIELD_RE.match(line)
+        if not m or m.group("label").strip().rstrip(":").strip().lower() not in CRITERIA_LABELS:
+            continue
+        value = m.group("value").strip()
+        if value and not (value.startswith("(") and value.endswith(")")) \
+                and value.lower() not in {"tbd", "n/a", "none", "-", "—"}:
+            return True
+    return False
+
+
+def growth_plan(profile_md: str, date) -> tuple[list[dict], list[dict]]:
+    """(due, undated): open Growth plan rows due within a week or late, and open rows with no valid Due.
+
+    A profile with the old `Soft skills development` table, no table, or no `Due`
+    column yields nothing.
+    """
+    date = _as_date(date)
+    columns, rows = _growth_table(profile_md)
+    if not columns:
+        return [], []
+    horizon = date + datetime.timedelta(days=GROWTH_WINDOW_DAYS)
+    due_rows, undated = [], []
+    for row in rows:
+        if not _cell(row, "Skill") or _cell(row, "Status").lower() not in GROWTH_OPEN_STATUSES:
+            continue
+        due = parse_date(row.get("Due"))
+        if due is None:
+            undated.append(row)
+        elif due <= horizon:
+            due_rows.append(row)
+    return sorted(due_rows, key=lambda r: (r["Due"], _cell(r, "Skill"))), undated
+
+
+def market_pulse_line(market_md: str | None, date) -> str | None:
+    """Why `market.md` needs a refresh, or None when it was refreshed within 30 days."""
+    if market_md is None:
+        return (f"market.md is missing — run `sh {SCRIPT_DIR / 'jh'} workspace.py init` to create it, "
+                f"then refresh it (follow `{MARKET_PULSE_GUIDE}`)")
+    found = _MARKET_DATE_RE.search(market_md)
+    stamp = found.group(1).strip() if found else ""
+    if stamp in ("", "—"):
+        return f"market.md has never been refreshed — refresh it (follow `{MARKET_PULSE_GUIDE}`)"
+    refreshed = parse_date(stamp)
+    if refreshed is None:
+        return f"market.md `_Last refreshed:_` line is not YYYY-MM-DD ({stamp!r}) — fix it, then refresh"
+    age = (_as_date(date) - refreshed).days
+    if age <= MARKET_STALE_DAYS:
+        return None
+    return (f"market.md was last refreshed {refreshed.isoformat()} ({_days(age)} ago) "
+            f"— refresh it (follow `{MARKET_PULSE_GUIDE}`)")
+
+
+def _logged_dates(rows: list[dict]) -> list[datetime.date]:
+    """Every valid Applied and Last touch date in the pipeline."""
+    return [d for r in rows for k in ("Last touch", "Applied") if (d := parse_date(r.get(k)))]
+
+
+def weekly_review_line(pipeline_md: str, rows: list[dict], date) -> str | None:
+    """Why the weekly review is due, or None.
+
+    Never with an empty pipeline. With no review on record it waits until the
+    first logged row is over 7 days old; after that, until the last review is.
+    """
+    found = _REVIEW_DATE_RE.search(pipeline_md)
+    stamp = found.group(1).strip() if found else ""
+    if stamp in ("", "—"):
+        if not rows:
+            return None
+        logged = _logged_dates(rows)
+        if logged and (_as_date(date) - min(logged)).days <= REVIEW_STALE_DAYS:
+            return None
+        return "no weekly review yet — run `/job-hunter:today week`"
+    last = parse_date(stamp)
+    if last is None:
+        return f"`_Last weekly review:_` line is not YYYY-MM-DD ({stamp!r}) — run `/job-hunter:today week`"
+    age = (_as_date(date) - last).days
+    if age <= REVIEW_STALE_DAYS:
+        return None
+    return f"last weekly review {last.isoformat()} ({_days(age)} ago) — run `/job-hunter:today week`"
+
+
+def applications_line(rows: list[dict], date, first_search: datetime.date | None = None,
+                      source: str = "the first search") -> str | None:
+    """Why the pipeline looks idle, or None when something was logged in the last 14 days.
+
+    With nothing logged the 14 days count from `first_search` (the first search, or
+    the earliest other sign of use, named by `source`); with none there is nothing to say.
+    """
+    logged = _logged_dates(rows)
+    if rows and not logged:
+        return None
+    since = max(logged) if logged else first_search
+    if since is None:
+        return None
+    age = (_as_date(date) - since).days
+    if age < IDLE_DAYS:
+        return None
+    if not rows:
+        return f"nothing is logged yet, {_days(age)} after {source} ({since.isoformat()}); what blocks the first application?"
+    return f"nothing has been logged in {_days(age)} (last activity {since.isoformat()}); what is blocking the next application?"
+
+
+def _read_optional(path: Path) -> str | None:
+    return path.read_text(encoding="utf-8") if path.exists() else None
+
+
+def first_search(ws: Path) -> datetime.date | None:
+    """The day of the first search: the earliest date in seen-jobs.json (id -> first-seen date)."""
+    seen = loads_or_empty(_read_optional(ws / "seen-jobs.json") or "")
+    dates = [d for v in seen.values() if isinstance(v, str) and (d := parse_date(v))] if isinstance(seen, dict) else []
+    return min(dates, default=None)
+
+
+def idle_start(ws: Path, profile_md: str) -> tuple[datetime.date | None, str]:
+    """(date, what it dates): the first search, else the earliest sign the workspace is in use.
+
+    Those are the profile's Market position date, the earliest date in a reviews/
+    file name, then the profile's Last updated date.
+    """
+    searched = first_search(ws)
+    if searched:
+        return searched, "the first search"
+    for line in profile_md.splitlines():
+        m = _FIELD_RE.match(line)
+        if m and m.group("label").strip().rstrip(":").strip().lower() == "market position":
+            if found := parse_date(m.group("value").strip()[:10]):
+                return found, "the market position review"
+    names = [d for p in (ws / "reviews").glob("*") if (m := _ANY_DATE_RE.search(p.name)) and (d := parse_date(m.group()))]
+    if names:
+        return min(names), "the first review"
+    m = _UPDATED_RE.search(profile_md)
+    return (parse_date(m.group(1)) if m else None), "the profile was last updated"
+
+
+def workspace_signals(ws: Path, rows: list[dict], date) -> dict:
+    """The today-view keys that come from profile.md, market.md, pipeline.md and seen-jobs.json.
+
+    A new workspace stays quiet. `Applications` and `Market pulse` need search
+    criteria on the profile (the scan has no role without them); `Applications`
+    also waits 14 days from the last logged activity or, with none, the first search
+    or other dated sign of use;
+    `Weekly review` needs rows, and a week since the first one.
+    """
+    profile = _read_optional(ws / "profile.md")
+    growth_due, growth_undated = growth_plan(profile or "", date)
+    ready = profile is not None and has_search_criteria(profile)
+    start, source = idle_start(ws, profile or "") if ready else (None, "")
+    return {
+        "profile_upgrade": profile_upgrade_line(profile),
+        "applications": applications_line(rows, date, start, source) if ready else None,
+        "growth_due": growth_due,
+        "growth_bad_due": growth_undated,
+        "market_pulse": market_pulse_line(_read_optional(ws / "market.md"), date) if ready else None,
+        "weekly_review": weekly_review_line(_read_optional(pipeline_path(ws)) or "", rows, date),
+    }
+
+
 # --- today view (pure) -------------------------------------------------------
 
+def _last_activity(row: dict) -> tuple[str, datetime.date] | None:
+    """The row's newest sign of life: its Last touch, else its Applied date."""
+    for label, key in (("last touch", "Last touch"), ("applied", "Applied")):
+        if (d := parse_date(row.get(key))) is not None:
+            return label, d
+    return None
+
+
+def _row_problems(row: dict) -> list[dict]:
+    """What keeps an open row out of the sections above: a stage outside the list, a bad date, no date."""
+    stage = _stage(row)
+    if stage in TERMINAL_STAGES:
+        return []
+    found = [("Stage", _cell(row, "Stage"))] if stage not in STAGES else []
+    found += [(key, _cell(row, key)) for key in ("Due", "Last touch", "Applied")
+              if _cell(row, key) and parse_date(row.get(key)) is None]
+    if stage in OPEN_STAGES and not _cell(row, "Last touch") and not _cell(row, "Applied"):
+        found.append(("Last touch", ""))
+    return [{"who": _who(row), "field": field, "value": value} for field, value in found]
+
+
+def _fix_line(problem: dict) -> str:
+    field, value = problem["field"], problem["value"]
+    if field == "Stage":
+        return f"- {problem['who']} · Stage {value!r} → use one of: {', '.join(STAGES)}"
+    if not value and field == "Last touch":
+        return f"- {problem['who']} · no Last touch or Applied date → set Last touch"
+    return f"- {problem['who']} · {field} {value!r}"
+
+
 def today_data(rows: list[dict], contacts_rows: list[dict], date,
-               debriefs: dict[str, str] | None = None) -> dict:
+               debriefs: dict[str, str] | None = None,
+               signals: dict | None = None) -> dict:
     """The today view as structured data — no I/O, no clock.
 
-    `debriefs` maps a row slug (slugify(company + " " + role)) to its newest
+    `debriefs` maps a row slug (`interview_slug(company, role)`) to its newest
     debrief date (ISO); a recent interview row without one is "debrief due".
+    `signals` is the output of `workspace_signals` (profile upgrade, growth plan,
+    applications, weekly review, market pulse); without it those keys are empty.
     """
     date = _as_date(date)
     horizon = date + datetime.timedelta(days=INTERVIEW_WINDOW_DAYS)
@@ -244,7 +498,7 @@ def today_data(rows: list[dict], contacts_rows: list[dict], date,
         open_row = stage not in TERMINAL_STAGES
         if due and open_row:
             if due < date:
-                slug = slugify(f"{_cell(row, 'Company')} {_cell(row, 'Role')}")
+                slug = interview_slug(_cell(row, "Company"), _cell(row, "Role"))
                 if (stage in INTERVIEW_DUE_STAGES
                         and (date - due).days <= DEBRIEF_WINDOW_DAYS
                         and debriefs.get(slug, "") < due.isoformat()):
@@ -255,17 +509,25 @@ def today_data(rows: list[dict], contacts_rows: list[dict], date,
                 due_today.append(row)
             elif due <= horizon and stage in INTERVIEW_DUE_STAGES:
                 interviews.append(row)
-        touch_age = _age(row, "Last touch", date)
-        if touch_age is not None and stage in OPEN_STAGES and touch_age > STALE_DAYS:
-            stale.append(row)
-        if touch_age is not None and stage == "applied" and touch_age >= AUTO_COLD_DAYS:
+        touch = _last_activity(row)
+        if touch is None:
+            continue
+        touch_age = (date - touch[1]).days
+        if stage == "applied" and touch_age >= AUTO_COLD_DAYS:
             auto_cold.append(row)
+        elif stage in OPEN_STAGES and touch_age > STALE_DAYS:
+            stale.append(row)
 
     def by_due(row):
         return (row.get("Due") or "", _cell(row, "Company"))
 
     def by_touch(row):
-        return (row.get("Last touch") or "", _cell(row, "Company"))
+        return (_last_activity(row)[1].isoformat(), _cell(row, "Company"))
+
+    to_fix = [problem for r in rows for problem in _row_problems(r)]
+    to_fix += [{"who": _cell(c, "Name"), "field": "Next touch", "value": _cell(c, "Next touch")}
+               for c in contacts_rows
+               if _cell(c, "Next touch") and parse_date(c.get("Next touch")) is None]
 
     contacts_due = [c for c in contacts_rows
                     if (d := parse_date(c.get("Next touch"))) is not None and d <= date]
@@ -279,12 +541,28 @@ def today_data(rows: list[dict], contacts_rows: list[dict], date,
         "auto_cold": sorted(auto_cold, key=by_touch),
         "contacts_due": sorted(contacts_due, key=lambda c: (c.get("Next touch") or "",
                                                             _cell(c, "Name"))),
+        "rows_to_fix": to_fix,
+        "profile_upgrade": None, "growth_due": [], "growth_bad_due": [],
+        "applications": None, "weekly_review": None, "market_pulse": None,
+        **(signals or {}),
     }
 
 
 def _who(row: dict) -> str:
     company, role = _cell(row, "Company") or "(no company)", _cell(row, "Role")
     return f"{company} — {role}" if role else company
+
+
+def _status_text(contact: dict) -> str:
+    """A contact's Status, labelled; the single-letter touch codes are spelled out."""
+    status = _cell(contact, "Status")
+    code = TOUCH_CODES.get(status.lower())
+    return f"last sent: {code}" if code else f"status: {status}"
+
+
+def _touch_text(row: dict, day: datetime.date) -> str:
+    label, d = _last_activity(row)
+    return f"{label} {d.isoformat()} ({_days((day - d).days)} ago)"
 
 
 def _next_action(row: dict) -> str:
@@ -296,6 +574,13 @@ def _cold_command(row: dict) -> str:
             f'--role "{_cell(row, "Role")}" --stage cold')
 
 
+def _growth_when(due_iso: str, day: datetime.date) -> str:
+    late = (day - _as_date(due_iso)).days
+    if late == 0:
+        return "today"
+    return f"{_days(late)} late" if late > 0 else f"in {_days(-late)}"
+
+
 def _section(title: str, items: list[str], note: str = "") -> list[str]:
     if not items:
         return []
@@ -304,9 +589,10 @@ def _section(title: str, items: list[str], note: str = "") -> list[str]:
 
 
 def today_report(rows: list[dict], contacts_rows: list[dict], date,
-                 debriefs: dict[str, str] | None = None) -> str:
+                 debriefs: dict[str, str] | None = None,
+                 signals: dict | None = None) -> str:
     """The today view as markdown — sections omitted when empty."""
-    data = today_data(rows, contacts_rows, date, debriefs)
+    data = today_data(rows, contacts_rows, date, debriefs, signals)
     day = _as_date(date)
     out = [f"## Today — {data['date']}", ""]
 
@@ -327,18 +613,34 @@ def today_report(rows: list[dict], contacts_rows: list[dict], date,
         line(r, f"{_cell(r, 'Due')} (in {_days(-_age(r, 'Due', day))}) · {_next_action(r)}")
         for r in data["interviews"]], note=f"due in the next {INTERVIEW_WINDOW_DAYS} days")
     out += _section("Stale", [
-        line(r, f"last touch {_cell(r, 'Last touch')} "
-                f"({_days(_age(r, 'Last touch', day))} ago) · {_next_action(r)}")
-        for r in data["stale"]], note=f"no touch in over {STALE_DAYS} days")
+        line(r, f"{_touch_text(r, day)} · {_next_action(r)}") for r in data["stale"]],
+        note=f"no touch in over {STALE_DAYS} days")
     out += _section("Auto-cold candidates", [
-        line(r, f"last touch {_cell(r, 'Last touch')} "
-                f"({_days(_age(r, 'Last touch', day))} ago) → `{_cold_command(r)}`")
-        for r in data["auto_cold"]], note=f"applied and silent for {AUTO_COLD_DAYS}+ days")
+        line(r, f"{_touch_text(r, day)} → `{_cold_command(r)}`") for r in data["auto_cold"]],
+        note=f"applied and silent for {AUTO_COLD_DAYS}+ days")
     out += _section("Contacts due", [
         f"- {_cell(c, 'Name')} — {_cell(c, 'Company') or '(no company)'} · "
         f"{_cell(c, 'Relationship') or 'contact'} · next touch {_cell(c, 'Next touch')}"
-        f"{' · ' + _cell(c, 'Status') if _cell(c, 'Status') else ''}"
+        f"{' · ' + _status_text(c) if _cell(c, 'Status') else ''}"
         for c in data["contacts_due"]])
+    out += _section("Rows to fix", [_fix_line(d) for d in data["rows_to_fix"]],
+                    note="a stage outside the list, or a date that is missing or not YYYY-MM-DD; "
+                         "the row can be left out of the sections above")
+    if data["profile_upgrade"]:
+        out += [f"**Profile upgrade** — {data['profile_upgrade']}", ""]
+    out += _section("Growth due", [
+        f"- {_cell(r, 'Skill')} · {_cell(r, 'Proof artifact') or '(no proof artifact set)'} "
+        f"· due {r['Due']} ({_growth_when(r['Due'], day)})"
+        for r in data["growth_due"]], note=f"planned or active, due within {GROWTH_WINDOW_DAYS} days")
+    out += _section("Growth plan rows with no valid Due", [
+        f"- {_cell(r, 'Skill')} · {'Due ' + repr(_cell(r, 'Due')) if _cell(r, 'Due') else 'no Due'} "
+        f"→ set YYYY-MM-DD in profile.md §9" for r in data["growth_bad_due"]],
+        note="never listed under Growth due until the date is fixed")
+    # The order to act in: the quick question, the review, then the long market refresh.
+    for title, key in (("Applications", "applications"), ("Weekly review", "weekly_review"),
+                       ("Market pulse", "market_pulse")):
+        if data[key]:
+            out += [f"**{title}** — {data[key]}", ""]
 
     if len(out) == 2:  # nothing but the header
         return "\n".join(out + [NOTHING_DUE, ""])
@@ -613,10 +915,11 @@ def cmd_today(ws: Path, args, date: datetime.date) -> int:
     _, rows = load(ws)
     _, contacts_rows = get_contacts(ws)
     debriefs = debrief_dates(ws)
+    signals = workspace_signals(ws, rows, date)
     if args.as_json:
-        print(json.dumps(today_data(rows, contacts_rows, date, debriefs), indent=2))
+        print(json.dumps(today_data(rows, contacts_rows, date, debriefs, signals), indent=2))
     else:
-        print(today_report(rows, contacts_rows, date, debriefs))
+        print(today_report(rows, contacts_rows, date, debriefs, signals))
     return 0
 
 
@@ -702,7 +1005,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--url", help="appended to Notes")
     s.add_argument("--last-touch", dest="last_touch", metavar="YYYY-MM-DD")
 
-    t = add_sub("today", "overdue, due today, interviews, stale, auto-cold, contacts due")
+    t = add_sub("today", "overdue, due today, interviews, stale, auto-cold, contacts due, rows to fix, "
+                "profile upgrade, growth due, applications, weekly review, market pulse",
+                epilog=TODAY_RULES, formatter_class=argparse.RawDescriptionHelpFormatter)
     t.add_argument("--json", dest="as_json", action="store_true", help="structured output")
 
     f = add_sub("funnel", "sent -> response -> interview -> offer by channel and source",

@@ -41,7 +41,7 @@ guess a name and never record personal details about an interviewer.
 | Thank-you and follow-up messages | Networker templates | "Interviewer thank-you" in `networking.md` §5; `ats_check.py --slop`; Due via `tracker.py` |
 | New or reworked STAR story | `answers.md` STAR stories | Proposal shown; written on confirm; no added scene, decision or result (`facts-policy.md` §5) |
 | New achievement surfaced in a debrief | Profile §5 | `facts-policy.md` §1: ask, write the profile first, then use it |
-| Theme with no true story | Soft Skills Coach | `soft-skills-coach.md`, profile.md Soft skills development table |
+| Theme with no true story | Soft Skills Coach | `soft-skills-coach.md`, profile §9 Growth plan (Kind `soft`) |
 | Third rejection at one stage | Operations funnel | `pipeline.md` §5 diagnosis |
 
 ## 3. Outcome

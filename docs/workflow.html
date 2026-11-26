@@ -233,8 +233,8 @@ const hub = new THREE.Group(); scene.add(hub);
 mesh(new THREE.CylinderGeometry(3.3, 3.5, .35, 64), mat(C.base), 0, .17, 0, hub);
 const hubEdge = mesh(new THREE.TorusGeometry(3.32, .04, 8, 128), mat(C.hub, 1.2), 0, .36, 0, hub); hubEdge.rotation.x = Math.PI / 2;
 const hubLbl = label('Workspace  ~/job-hunt<small>your files — the only memory</small>', 'station dim', hub, 0, 3.1, 0, C.hub);
-const TILES = ['profile.md', 'pipeline.md', 'contacts.md', 'answers.md', 'seen-jobs.json',
-  'postings/', 'resumes/', 'letters/', 'dossiers/', 'interviews/', 'reviews/'];
+const TILES = ['profile.md', 'pipeline.md', 'contacts.md', 'answers.md', 'seen-jobs.json', 'market.md',
+  'postings/', 'resumes/', 'letters/', 'dossiers/', 'interviews/', 'market/', 'reviews/'];
 const tiles = {};
 TILES.forEach((name, i) => {
   const a = Math.PI / 2 + i / TILES.length * Math.PI * 2;
@@ -290,12 +290,16 @@ let stageLit = 0;
   const d1 = detail(s, 'target roles & titles', -1.6, 2.5, 0);
   const d2 = detail(s, 'market (MY / SG)', 1.6, 2.2, 0);
   const d3 = detail(s, 'salary floor & dealbreakers', 0, .75, 1.2);
+  const d4 = detail(s, 'market refresh → market.md', -1.9, 1.6, 0);
+  const d5 = detail(s, 'position review → reviews/', 1.9, 1.6, 0);
+  const d6 = detail(s, 'growth plan → profile §9', -1.9, .9, 0, 'ok');
   s.update = (t, time) => {
     rings.forEach((r, i) => { r.rotation.y = Math.sin(time * .6 + i) * .25; });
     const a = ease(seg(t, .1, .45));
     arrow.position.set(0, 1.6, THREE.MathUtils.lerp(3.2, -.1, a));
     arrow.visible = t > .05;
     d1.classList.toggle('show', t > .45); d2.classList.toggle('show', t > .55); d3.classList.toggle('show', t > .65);
+    d4.classList.toggle('show', t > .7); d5.classList.toggle('show', t > .78); d6.classList.toggle('show', t > .86);
   };
 }
 
@@ -454,11 +458,13 @@ let stageLit = 0;
     return { x, m, el };
   });
   const draftLbl = detail(s, 'draft inline → you approve → resumes/…-vN.md', 0, 2.5, 0);
+  const modeLbl = detail(s, 'base ← market.md demand table  ·  tailored ← one posting', 0, 3.1, 0, 'ok');
   s.tokenAt = (t = 0) => L(s, THREE.MathUtils.lerp(-2.4, 2.35, ease(seg(t, .08, .9))), 1.15, 0);
   s.morph = (t) => THREE.MathUtils.lerp(-2.4, 2.35, ease(seg(t, .08, .9))) > gates[4].x ? 1 : 0; // past the build gate
   s.update = (t) => {
     const x = THREE.MathUtils.lerp(-2.4, 2.35, ease(seg(t, .08, .9)));
     draftLbl.classList.toggle('show', t > .02);
+    modeLbl.classList.toggle('show', t > .02);
     gates.forEach((g) => { const on = x > g.x; g.m.emissive.setHex(on ? C.ok : C.writer); g.m.emissiveIntensity = on ? 2.2 : .5; g.el.classList.toggle('show', t > 0 && x > g.x - .9); g.el.classList.toggle('ok', on); });
   };
   s.writes = ['resumes/', 'pipeline.md'];
@@ -518,12 +524,14 @@ let stageLit = 0;
     keep(s, n, .2 + i * .6, i % 2 ? -.05 : .35, .4); return { o, m, h };
   });
   const dLeak = detail(s, 'week: find the leak → one change', 1.1, 2.55, 0, 'bad');
+  const dGrowth = detail(s, 'growth due → back to you and the plan', -1.05, 3.1, 0, 'ok');
   s.update = (t, time) => {
     hand.rotation.z = -time * 1.6;
     dDaily.classList.toggle('show', t > .05);
     bars.forEach((b, i) => { const h = b.h * ease(seg(t, .3 + i * .05, .5 + i * .05)) + .001; b.o.scale.y = h; b.o.position.y = .3 + h / 2;
       const leak = i === 1 && t > .6; b.m.emissive.setHex(leak ? 0xf59e0b : C.ops); b.m.emissiveIntensity = leak ? 1.6 + Math.sin(time * 6) * .6 : .6; });
     dLeak.classList.toggle('show', t > .62);
+    dGrowth.classList.toggle('show', t > .35);
   };
   s.tokenAt = () => L(s, 0, 2.9, .4);
   s.writes = ['reviews/', 'pipeline.md', 'profile.md'];
@@ -606,15 +614,16 @@ const STEPS = [
     files: [], scripts: [] },
   { key: 'hub', role: 'Setup', color: C.hub, title: 'The launcher finds Python, then the workspace is created',
     cmd: 'sh jh workspace.py init', cam: [[0, 8, 11], [0, 1.2, 0]], ring: 0, stage: 0, dur: 10,
-    text: 'Every script runs through jh. It tries python3, python, then py -3, and skips any that fails a version check (3.10+). Last it falls back to uv. Then workspace.py init copies the templates into ~/job-hunt (or $JOB_HUNT_DIR). It never overwrites an existing file.',
-    flow: ['jh probes: python3 → python → py -3 → uv run', 'workspace.py where: resolve the folder', 'workspace.py init: profile, pipeline, contacts, answers, seen-jobs + 6 folders', 'Every session starts by reading profile.md'],
+    text: 'Every script runs through jh. It tries python3, python, then py -3, and skips any that fails a version check (3.10+). Last it falls back to uv. Then workspace.py init copies the templates into ~/job-hunt (or $JOB_HUNT_DIR): the profile, pipeline, contacts, answers and market files, and seven folders, one of them market/. It never overwrites an existing file.',
+    flow: ['jh probes: python3 → python → py -3 → uv run', 'workspace.py where: resolve the folder', 'workspace.py init: profile, pipeline, contacts, answers, seen-jobs, market.md + 7 folders', 'Every session starts by reading profile.md'],
     files: TILES, scripts: ['jh', 'workspace.py'],
     note: 'The probe animation shows this Windows PC: the three Python names fail and uv is used. On another machine the first working Python wins.' },
-  { key: 'strategist', role: '1 · Strategist', color: C.strategist, title: 'Decide what you are aiming at',
-    cmd: '"What roles should I aim for?"', ring: 0, stage: 0, dur: 8,
-    text: 'No command; plain English reaches it. Claude reads any resume or LinkedIn export first, then asks only the gaps in one grouped batch. The answers become the search criteria in profile.md: target titles, market, salary floor and dealbreakers.',
-    flow: ['Ingest resume / LinkedIn before asking', 'One grouped batch of questions, with options', 'Write answers back to profile.md immediately'],
-    files: ['profile.md'], scripts: [], writes: ['profile.md'] },
+  { key: 'strategist', role: '1 · Strategist', color: C.strategist, title: 'Decide what you are aiming at, and what to grow into',
+    cmd: '"Where do I stand, what should I learn?"', ring: 0, stage: 0, dur: 11,
+    text: 'No command; plain English reaches it. Claude reads any resume or LinkedIn export first, then asks only the gaps in one grouped batch. The answers become the search criteria in profile.md. Then it refreshes market.md from a sample of live postings and published reports, and runs a market position review: the level, where you stand against what employers ask, a direction you choose, and a growth plan.',
+    flow: ['Ingest resume / LinkedIn before asking', 'One grouped batch of questions, with options; answers written to profile.md at once', 'Market refresh: sample live postings, then reports → market.md, market/', 'Position review: your level and gaps against that demand → reviews/position-<date>.md', 'You pick a direction; the growth plan (skill, proof artifact, due date) goes to profile §9', 'Cadence from your hours, and a target list'],
+    files: ['profile.md', 'market.md', 'market/', 'reviews/'], scripts: ['market_demand.py'], writes: ['profile.md', 'market.md', 'market/', 'reviews/'],
+    note: 'The refresh and the review run at the end of the first session, and again when the today view says the market file is over 30 days old.' },
   { key: 'scout', role: '2 · Scout', color: C.scout, title: 'Search three boards and keep only fresh, fitting jobs',
     cmd: '/job-hunter:search  [rank] [--days N]', ring: 0, stage: 0, dur: 13,
     text: 'search_jobs.py reads the criteria from profile.md and queries JobStreet (MY/SG), MyCareersFuture and LinkedIn guest search. It drops listings already seen, ones that hit a dealbreaker, pay below your floor, or older than the freshness window. It then ranks by freshness, newest (under 48 hours) first.',
@@ -632,11 +641,11 @@ const STEPS = [
     text: 'Before you apply, Claude maps who could refer you: ex-colleagues, alumni, then an insider at the company. It drafts the outreach, and you send it. Every contact and every touch is logged in contacts.md so follow-ups come due on time.',
     flow: ['Map the path: you → ex-colleague / alumni → insider', 'Draft the ask; you send it', 'tracker.py contact logs the touch and the next date'],
     files: ['contacts.md'], scripts: ['tracker.py contact'] },
-  { key: 'writer', role: '4 · Writer', color: C.writer, title: 'Tailor the resume through six gates',
-    cmd: '/job-hunter:resume tailor <posting>   |   cover <company/role>', ring: 3 / 6, stage: 1, dur: 13,
-    text: 'The draft is written inline and read by a fresh reviewer subagent. Once you approve it, it is saved as resumes/<company>-<role>-vN.md. That saved file then passes the claims audit (every claim traced to profile.md), the banned-phrase scan and the 6-second recruiter lint. Only then is the .docx (or PDF) built and its extracted text checked the way an ATS reads it.',
-    flow: ['Draft inline → reviewer pass → you approve', 'Save resumes/<company>-<role>-vN.md', 'Claims audit → anti-slop scan → 6-second lint', 'build_resume.py --docx [--pdf]', 'ats_check.py on the built file', 'tracker.py set --resume <file>'],
-    files: ['resumes/', 'letters/', 'profile.md', 'pipeline.md'], scripts: ['build_resume.py', 'ats_check.py', 'tracker.py set'],
+  { key: 'writer', role: '4 · Writer', color: C.writer, title: 'A base resume from the market, a tailored one per posting',
+    cmd: '/job-hunter:resume base   |   tailor <posting>   |   cover <company/role>', ring: 3 / 6, stage: 1, dur: 13,
+    text: 'Two kinds of resume. The base resume is built from the demand table in market.md and your profile, for a role rather than one posting. A tailored resume answers one saved posting. Either way the draft is written inline and read by a fresh reviewer subagent. Once you approve it, it is saved under resumes/. That saved file then passes the claims audit (every claim traced to profile.md), the banned-phrase scan and the 6-second recruiter lint. Only then is the .docx (or PDF) built and its extracted text checked the way an ATS reads it.',
+    flow: ['base: market.md demand table + profile → resumes/base-<role>-vN.md', 'tailored: one posting → resumes/<company>-<role>-vN.md', 'Draft inline → reviewer pass → you approve', 'Claims audit → anti-slop scan → 6-second lint', 'build_resume.py --docx [--pdf]; ats_check.py on the built file', 'Record: tailored → tracker.py set --resume; base → profile §7 Base resume'],
+    files: ['resumes/', 'letters/', 'market.md', 'profile.md', 'pipeline.md'], scripts: ['build_resume.py', 'ats_check.py', 'tracker.py set'],
     note: 'Cover letters go to letters/. One gate runs first: no letter is drafted without one story you supplied and one fact about the company.' },
   { key: 'apply', role: 'You submit', color: 0xffffff, title: 'You press send — the skill never does',
     cmd: 'tracker.py set --stage applied', ring: (325 - 120) / 360, stage: 2, dur: 7,
@@ -650,9 +659,9 @@ const STEPS = [
     files: ['interviews/', 'dossiers/', 'pipeline.md', 'answers.md'], scripts: ['interview.py new / outcome / bank'] },
   { key: 'ops', role: '8 · Operations', color: C.ops, title: 'Every day: what to do. Every week: the one change',
     cmd: '/job-hunter:today   |   today week', ring: 1, stage: 5, dur: 12,
-    text: 'Daily, tracker.py today lists overdue follow-ups, debriefs due, interviews this week, stale rows (auto-cold needs your confirmation) and contacts due, then plans the day. Weekly, the funnel finds where applications leak. The review is saved to reviews/<date>.md with one change for next week. Then the loop goes round again.',
-    flow: ['today: follow-ups · debriefs · stale · contacts', 'Plan: fresh sweep (--days 2), apply cap, outreach', 'week: funnel → leak diagnosis → one change', 'digest → reviews/<date>.md; loop back to Scout'],
-    files: ['pipeline.md', 'contacts.md', 'reviews/', 'profile.md'], scripts: ['tracker.py today / funnel / digest'],
+    text: 'Daily, tracker.py today lists overdue follow-ups, debriefs due, interviews this week, stale rows (auto-cold needs your confirmation) and contacts due, then plans the day. It also brings back the growth plan: rows due soon, and a market file that is over 30 days old. You give a one-line update per row and the Strategist moves the dates. Weekly, the funnel finds where applications leak. The review is saved to reviews/<date>.md with one change for next week. Then the loop goes round again.',
+    flow: ['today: follow-ups · debriefs · stale · contacts', 'Growth due: one-line update per row → the Strategist re-dates the plan', 'Market pulse: market.md over 30 days old → refresh, then review', 'Plan: fresh sweep (--days 2), apply cap, outreach', 'week: funnel → leak diagnosis → one change', 'digest → reviews/<date>.md; loop back to Scout'],
+    files: ['pipeline.md', 'contacts.md', 'reviews/', 'profile.md', 'market.md'], scripts: ['tracker.py today / funnel / digest'],
     note: 'Closed rows (rejected / withdrawn / cold) remember the furthest stage they reached, so the funnel still counts them.' },
   { key: 'negotiator', role: '7 · Negotiator', color: C.negotiator, title: 'An offer: compare true annual comp',
     cmd: '/job-hunter:offer <offer details>', ring: 1, stage: 6, dur: 10,
