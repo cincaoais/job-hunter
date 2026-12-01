@@ -22,7 +22,7 @@ Coverage record. Rerun the check when a diff touches any of these:
 | `skills/job-hunting/scripts/tracker.py`: `cmd_add`, `cmd_set`, `PIPELINE_COLUMNS`, `main` | The user path the second property drives (`tracker.py add` with pasted Notes) |
 | `skills/job-hunting/assets/contacts-template.md`, `pipeline-template.md` | Column sets and the starting file |
 
-**Sync commit:** `1cc4650` plus the uncommitted `_render_table` fix of 2026-12-01 (the `esc` that joins `splitlines()`). Whoever commits that fix replaces this line with the new commit hash. Move the sync commit forward only after you have run the check at the new commit and confirmed the table above still names the code that reads and writes these tables (`git log <sync>..HEAD -- skills/job-hunting/scripts/_common.py skills/job-hunting/scripts/tracker.py` shows what changed).
+**Sync commit:** `10b1f84` (v7.1.1, 2026-12-01: check run, `2 passed`). Move the sync commit forward only after you have run the check at the new commit and confirmed the table above still names the code that reads and writes these tables (`git log <sync>..HEAD -- skills/job-hunting/scripts/_common.py skills/job-hunting/scripts/tracker.py` shows what changed).
 
 ## Run it
 
