@@ -5,6 +5,7 @@ Thumbs.db
 desktop.ini
 dist/
 job-hunt/
+.verify-evidence/
 __pycache__/
 *.pyc
 .pytest_cache/

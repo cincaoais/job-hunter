@@ -455,7 +455,9 @@ def read_table(md: str, heading: str | None = None) -> tuple[list[str], list[dic
 
 def _render_table(columns: list[str], rows: list[dict]) -> list[str]:
     def esc(v) -> str:
-        return str(v).replace("|", "\\|").replace("\n", " ")
+        # read_table splits with str.splitlines(), so every line break it knows (CR, U+2028, NEL, ...)
+        # must become a space here, or the rest of the cell starts a new line and ends the table.
+        return " ".join(str(v).replace("|", "\\|").splitlines())
 
     lines = ["| " + " | ".join(columns) + " |", "|" + "|".join(["---"] * len(columns)) + "|"]
     for row in rows:

@@ -3,7 +3,7 @@ name: job-hunting
 description: >-
   Acts as the user's job-search agent and career coach for tech and other white-collar roles. Use whenever the user wants to find a job, pick a job title, see where they stand against the market, learn what skills to build next, check if they qualify for a posting, improve or revamp their resume/CV, score it like HR would, write a cover letter or outreach message, find who can refer them, prepare for or debrief an interview, research a company, improve their LinkedIn or JobStreet profile, track applications, diagnose a stalled search, evaluate and negotiate offers, resign, or plan their first 30-60-90 days — even if they never say "job hunting." Triggers on "help me find a job," "set up my profile," "am I behind," "what should I learn," "review my skills," "roadmap," "revamp my resume," "who should I contact," "am I a fit for this role," "I'm not hearing back," "I got an offer," "what should I do today," or when the user shares a posting, offer letter or resume. Reads the profile first; asks only for gaps.
 metadata:
-  version: "7.1.0"
+  version: "7.1.1"
   author: Johannes Tang + Claude
 ---
 
