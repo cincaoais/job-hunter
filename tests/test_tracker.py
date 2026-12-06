@@ -1,9 +1,3 @@
-"""Tests for tracker.py — add/set round-trip, today view, funnel, diagnosis, digest, contacts.
-
-No network and no clock dependency: every date-sensitive assertion pins
-`--today 2026-09-16`, which is what `fixtures/pipeline-sample.md` and
-`fixtures/contacts-sample.md` are written against.
-"""
 import datetime
 import json
 import pathlib
@@ -27,7 +21,6 @@ DATE = datetime.date(2026, 9, 16)
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
-    """An empty-but-initialized workspace (templates copied, like workspace.py init)."""
     shutil.copyfile(ASSETS / "pipeline-template.md", tmp_path / "pipeline.md")
     shutil.copyfile(ASSETS / "contacts-template.md", tmp_path / "contacts.md")
     (tmp_path / "reviews").mkdir()
@@ -37,7 +30,6 @@ def ws(tmp_path, monkeypatch):
 
 @pytest.fixture
 def filled(tmp_path, monkeypatch):
-    """A workspace holding the 8-row sample pipeline and the sample contacts."""
     shutil.copyfile(FIXTURES / "pipeline-sample.md", tmp_path / "pipeline.md")
     shutil.copyfile(FIXTURES / "contacts-sample.md", tmp_path / "contacts.md")
     (tmp_path / "reviews").mkdir()
@@ -46,7 +38,6 @@ def filled(tmp_path, monkeypatch):
 
 
 def run(capsys, *argv):
-    """Run the CLI in-process, returning (exit code, stdout)."""
     code = tracker.main(list(argv))
     return code, capsys.readouterr().out
 
@@ -58,8 +49,6 @@ def pipeline_rows(ws):
 SAMPLE_ROWS = read_table((FIXTURES / "pipeline-sample.md").read_text(encoding="utf-8"))[1]
 SAMPLE_CONTACTS = read_table((FIXTURES / "contacts-sample.md").read_text(encoding="utf-8"))[1]
 
-
-# --- add / set ---------------------------------------------------------------
 
 def test_add_writes_a_row_with_last_touch_today(ws, capsys):
     code, out = run(capsys, "add", "--company", "Apex Digital", "--role", "Backend Engineer",
@@ -77,7 +66,7 @@ def test_add_writes_a_row_with_last_touch_today(ws, capsys):
     assert row["Next action"] == "Apply with v1 resume"
     assert row["Due"] == "2026-09-18"
     assert row["Last touch"] == TODAY
-    assert row["Applied"] == ""  # saved rows were never sent
+    assert row["Applied"] == ""
 
 
 def test_add_then_set_round_trip(ws, capsys):
@@ -94,7 +83,7 @@ def test_add_then_set_round_trip(ws, capsys):
     assert row["Next action"] == "Send the one polite nudge"
     assert row["Due"] == "2026-09-23"
     assert row["Resume"] == "apex-backend-v1.md"
-    assert row["Applied"] == "2026-09-17"  # filled when the stage leaves `saved`
+    assert row["Applied"] == "2026-09-17"
     assert row["Last touch"] == "2026-09-17"
     assert "Applied via board" in row["Notes"]
 
@@ -115,7 +104,7 @@ def test_add_existing_pair_updates_instead_of_duplicating(ws, capsys):
     rows = pipeline_rows(ws)
     assert len(rows) == 1
     assert rows[0]["Stage"] == "applied"
-    assert rows[0]["Company"] == "Apex Digital"  # original casing kept
+    assert rows[0]["Company"] == "Apex Digital"
 
 
 def test_add_on_an_existing_row_keeps_the_stage_it_had(ws, capsys):
@@ -124,7 +113,7 @@ def test_add_on_an_existing_row_keeps_the_stage_it_had(ws, capsys):
     run(capsys, "add", "--company", "Apex Digital", "--role", "Backend Engineer",
         "--source", "LinkedIn", "--today", TODAY)
     row = pipeline_rows(ws)[0]
-    assert row["Stage"] == "screen"  # no --stage given -> not reset to saved
+    assert row["Stage"] == "screen"
     assert row["Source"] == "LinkedIn"
 
 
@@ -135,7 +124,7 @@ def test_set_bad_stage_exits_2_and_lists_the_vocabulary(ws, capsys):
     assert "ghosted" in out
     for stage in tracker.STAGES:
         assert stage in out
-    assert pipeline_rows(ws)[0]["Stage"] == "saved"  # nothing written
+    assert pipeline_rows(ws)[0]["Stage"] == "saved"
 
 
 def test_add_bad_stage_exits_2(ws, capsys):
@@ -178,7 +167,7 @@ def test_applied_stays_empty_when_a_saved_row_is_closed(ws, capsys):
     row = pipeline_rows(ws)[0]
     assert (row["Stage"], row["Applied"]) == ("cold", "")
     run(capsys, "set", "--company", "Apex", "--stage", "screen", "--today", TODAY)
-    assert pipeline_rows(ws)[0]["Applied"] == TODAY  # an open sent stage does back-fill
+    assert pipeline_rows(ws)[0]["Applied"] == TODAY
 
 
 def test_bad_date_exits_2(ws, capsys):
@@ -186,8 +175,6 @@ def test_bad_date_exits_2(ws, capsys):
     assert code == 2
     assert "YYYY-MM-DD" in out
 
-
-# --- today view --------------------------------------------------------------
 
 def test_today_view_lists_the_planted_rows(filled, capsys):
     code, report = run(capsys, "today", "--today", TODAY)
@@ -210,15 +197,15 @@ def test_today_view_lists_the_planted_rows(filled, capsys):
     assert "**Interviews within 7 days (1)** — due in the next 7 days" in report
     stale = body("Stale")
     assert "Harbour Fintech" in stale
-    assert "Apex Digital" not in stale  # last touch is exactly 7 days old
-    assert "Pulse Retail" not in stale  # 25 days silent: listed once, under Auto-cold
+    assert "Apex Digital" not in stale
+    assert "Pulse Retail" not in stale
     cold = body("Auto-cold candidates")
     assert "Pulse Retail" in cold and "Harbour Fintech" not in cold
     assert 'tracker.py set --company "Pulse Retail" --role "Backend Engineer" --stage cold' in cold
     assert "Aisyah Rahman" in body("Contacts due")
     assert "Daniel Lim" not in report and "Priya Nair" not in report
     assert "search_jobs.py --days 2" in report
-    for company in ("Orion Systems", "Kuala Data", "Straits Media"):  # closed and saved rows
+    for company in ("Orion Systems", "Kuala Data", "Straits Media"):
         assert company not in report
     assert "Rows to fix" not in report
 
@@ -241,9 +228,9 @@ def test_today_json_lists_the_planted_rows(filled, capsys):
 
 
 @pytest.mark.parametrize("due, debriefed, listed", [
-    ("2026-09-15", False, True),   # yesterday, no debrief
-    ("2026-09-15", True, False),   # debriefed
-    ("2026-09-06", False, False),  # 10 days late: plain overdue
+    ("2026-09-15", False, True),
+    ("2026-09-15", True, False),
+    ("2026-09-06", False, False),
 ])
 def test_today_view_lists_a_debrief_due_only_for_a_recent_undebriefed_interview(ws, capsys, due, debriefed, listed):
     run(capsys, "add", "--company", "Apex Digital", "--role", "Backend Engineer",
@@ -258,7 +245,6 @@ def test_today_view_lists_a_debrief_due_only_for_a_recent_undebriefed_interview(
 
 
 def test_debriefs_due_line_shows_the_next_action(ws, capsys):
-    # A past-due interview-stage row may carry a non-interview action; it must stay visible.
     run(capsys, "add", "--company", "Apex Digital", "--role", "Backend Engineer",
         "--stage", "interview", "--due", "2026-09-15", "--next", "Email recruiter for update",
         "--today", TODAY)
@@ -298,7 +284,7 @@ def test_malformed_dates_are_listed_instead_of_dropping_the_row_silently(ws, cap
     assert "- Apex Digital — Backend · Due '2026-9-15'" in out
     assert "- Nimbus — Backend · Last touch 'yesterday'" in out
     assert "- Aisyah · Next touch 'next week'" in out
-    assert "Pulse Retail" not in out  # closed rows are not shown
+    assert "Pulse Retail" not in out
     data = json.loads(run(capsys, "today", "--today", TODAY, "--json")[1])
     assert [d["field"] for d in data["rows_to_fix"]] == ["Due", "Last touch", "Next touch"]
 
@@ -318,8 +304,8 @@ def test_an_open_row_with_an_unknown_stage_or_no_date_is_listed_not_dropped(ws, 
     assert "**Rows to fix (2)**" in out
     assert "- Apex Digital — Backend · Stage 'interviewing' → use one of: " in out
     assert "- Pulse Retail — Backend · no Last touch or Applied date → set Last touch" in out
-    assert "Orion" not in out  # closed rows are not shown
-    assert "applied 2026-08-20 (27 days ago) → `" in out  # Applied stands in for the blank Last touch
+    assert "Orion" not in out
+    assert "applied 2026-08-20 (27 days ago) → `" in out
     assert "**Auto-cold candidates (1)**" in out
 
 
@@ -335,8 +321,6 @@ def test_digest_respects_debrief_files(ws, capsys):
     assert "Debriefs due" not in review
 
 
-# --- today view: profile, growth plan, market pulse, weekly review -------------
-
 GROWTH_HEAD = "| Skill | Kind | Why (evidence, as of) | Level now | Proof artifact | Due | Status |\n|---|---|---|---|---|---|---|\n"
 OLD_SOFT_TABLE = ("### Soft skills development\n\n| Skill | Why | Practice actions | Status | Evidence |\n"
                   "|---|---|---|---|---|\n| Presenting | feedback | demo | active | none |\n")
@@ -350,14 +334,14 @@ def growth_profile(*rows, criteria="Backend Engineer", old_table=False):
 
 
 GROWTH_ROWS = (
-    ("Docker", "dockerised app", "2026-09-15", "active"),     # due yesterday
-    ("Pest", "tests PR", "2026-09-19", "planned"),            # in three days
-    ("Week", "demo", "2026-09-23", "planned"),                # in exactly seven days
-    ("Eight", "demo", "2026-09-24", "planned"),               # in eight days
-    ("Redis", "cache layer", "2026-10-16", "planned"),        # in thirty days
-    ("SQL", "tuning notes", "2026-09-01", "done"),            # finished
-    ("Presenting", "meetup demo", "2026-9-5", "active"),      # malformed
-    ("Kubernetes", "cluster", "", "planned"),                 # no date
+    ("Docker", "dockerised app", "2026-09-15", "active"),
+    ("Pest", "tests PR", "2026-09-19", "planned"),
+    ("Week", "demo", "2026-09-23", "planned"),
+    ("Eight", "demo", "2026-09-24", "planned"),
+    ("Redis", "cache layer", "2026-10-16", "planned"),
+    ("SQL", "tuning notes", "2026-09-01", "done"),
+    ("Presenting", "meetup demo", "2026-9-5", "active"),
+    ("Kubernetes", "cluster", "", "planned"),
 )
 
 
@@ -390,7 +374,7 @@ def test_today_command_names_what_an_old_profile_lacks_once(ws, capsys, profile,
     assert out.count("Profile upgrade") == (expected is not None)
     if expected:
         assert f"**Profile upgrade** — profile.md has {expected} — " in out
-        assert "Growth due" not in out  # old rows stay invisible until migrated
+        assert "Growth due" not in out
 
 
 def test_a_new_workspace_from_the_real_templates_is_quiet(ws, capsys):
@@ -443,8 +427,8 @@ def set_review_stamp(ws, stamp):
 
 @pytest.mark.parametrize("stamp, logged, expected", [
     ("—", "2026-09-01", "no weekly review yet"),
-    ("—", "2026-09-10", None),   # first row is 6 days old: too early
-    ("—", None, None),           # nothing in the pipeline
+    ("—", "2026-09-10", None),
+    ("—", None, None),
     ("2026-09-08", "2026-09-10", "last weekly review 2026-09-08 (8 days ago)"),
     ("2026-09-09", "2026-09-10", None),
     ("soon", "2026-09-10", "is not YYYY-MM-DD ('soon')"),
@@ -460,12 +444,12 @@ def test_today_command_prints_weekly_review_only_when_due(ws, capsys, stamp, log
 
 
 @pytest.mark.parametrize("criteria, touched, first_search, expected", [
-    (True, None, None, None),            # no search and no dated evidence
+    (True, None, None, None),
     (True, None, None, "nothing is logged yet, 21 days after the first review (2026-08-26)"),
-    (True, None, "2026-09-13", None),    # first search 3 days old
-    (True, None, "2026-09-03", None),    # first search 13 days ago
+    (True, None, "2026-09-13", None),
+    (True, None, "2026-09-03", None),
     (True, None, "2026-09-02", "nothing is logged yet, 14 days after the first search (2026-09-02)"),
-    (False, None, "2026-08-01", None),   # no search criteria on the profile
+    (False, None, "2026-08-01", None),
     (True, "2026-09-03", None, None),
     (True, "2026-09-02", None, "nothing has been logged in 14 days (last activity 2026-09-02)"),
     (True, "2026-08-27", None, "nothing has been logged in 20 days (last activity 2026-08-27)"),
@@ -515,8 +499,6 @@ def test_digest_review_file_leaves_out_the_nudges(ws, capsys):
     review = (ws / "reviews" / f"{TODAY}.md").read_text(encoding="utf-8")
     assert "Growth due" not in review and "Market pulse" not in review
 
-
-# --- funnel ------------------------------------------------------------------
 
 def test_funnel_channel_counts_match_hand_computed():
     f = tracker.funnel(SAMPLE_ROWS)
@@ -600,8 +582,6 @@ def test_funnel_report_has_both_tables_benchmarks_and_leak(filled, capsys):
     assert json.loads(out)["total"]["sent"] == 7
 
 
-# --- diagnosis ---------------------------------------------------------------
-
 def counts(sent, responses, interviews, offers):
     return {"sent": sent, "responses": responses, "interviews": interviews, "offers": offers,
             "response_pct": (responses / sent * 100) if sent else 0.0}
@@ -613,7 +593,7 @@ def counts(sent, responses, interviews, offers):
     ((20, 8, 4, 0), "close"),
     ((4, 1, 1, 0), "too small"),
     ((0, 0, 0, 0), "too small"),
-    ((9, 9, 5, 0), "too small"),   # would read as `close` at n >= 10
+    ((9, 9, 5, 0), "too small"),
     ((9, 0, 0, 0), "too small"),
     ((20, 10, 5, 2), "healthy"),
     ((10, 2, 1, 1), "healthy"),
@@ -632,8 +612,6 @@ def test_diagnose_accepts_a_whole_funnel_dict():
     assert tracker.diagnose(tracker.funnel(SAMPLE_ROWS))[0] == "too small"
 
 
-# --- digest ------------------------------------------------------------------
-
 def test_digest_writes_the_review_file_and_updates_the_review_line(filled, capsys):
     code, out = run(capsys, "digest", "--today", TODAY)
     assert code == 0, out
@@ -642,12 +620,12 @@ def test_digest_writes_the_review_file_and_updates_the_review_line(filled, capsy
     text = review.read_text(encoding="utf-8")
     assert "Leak:" in text
     assert "| Channel | Sent |" in text
-    assert "Apex Digital" in text  # the today sections travel with the funnel
+    assert "Apex Digital" in text
     assert str(review) in out
     pipeline = (filled / "pipeline.md").read_text(encoding="utf-8")
     assert f"_Last weekly review: {TODAY}_" in pipeline
     assert "_Last weekly review: 2026-09-07_" not in pipeline
-    assert len(pipeline_rows(filled)) == 8  # rows untouched
+    assert len(pipeline_rows(filled)) == 8
 
 
 def test_digest_on_a_fresh_workspace_sets_the_review_line(ws, capsys):
@@ -655,8 +633,6 @@ def test_digest_on_a_fresh_workspace_sets_the_review_line(ws, capsys):
     assert code == 0, out
     assert f"_Last weekly review: {TODAY}_" in (ws / "pipeline.md").read_text(encoding="utf-8")
 
-
-# --- contacts ----------------------------------------------------------------
 
 def test_contacts_lists_only_those_due(filled, capsys):
     code, out = run(capsys, "contacts", "--today", TODAY)
@@ -685,9 +661,9 @@ def test_contact_creates_then_upserts(ws, capsys):
     assert "updated" in out.lower()
     rows = read_table((ws / "contacts.md").read_text(encoding="utf-8"))[1]
     assert len(rows) == 1
-    assert rows[0]["Name"] == "Aisyah Rahman"  # original casing kept
+    assert rows[0]["Name"] == "Aisyah Rahman"
     assert rows[0]["Status"] == "referral asked"
-    assert rows[0]["Relationship"] == "ex-colleague"  # untouched fields survive
+    assert rows[0]["Relationship"] == "ex-colleague"
     assert rows[0]["Last touch"] == "2026-09-18"
     assert rows[0]["Notes"] == "asked about the team; she will flag my CV"
 
@@ -700,7 +676,7 @@ def test_contact_updates_by_name_when_company_is_omitted(ws, capsys):
     assert code == 0, out
     rows = read_table((ws / "contacts.md").read_text(encoding="utf-8"))[1]
     assert len(rows) == 1
-    assert rows[0]["Company"] == "Nimbus Logistics"  # company not blanked
+    assert rows[0]["Company"] == "Nimbus Logistics"
     assert rows[0]["Status"] == "referral asked"
     assert rows[0]["Last touch"] == "2026-09-18"
 
@@ -713,7 +689,7 @@ def test_contact_ambiguous_name_without_company_lists_candidates_and_exits_2(ws,
     assert "Apex Digital" in out and "Nimbus Logistics" in out
     rows = read_table((ws / "contacts.md").read_text(encoding="utf-8"))[1]
     assert len(rows) == 2
-    assert all(r["Status"] == "" for r in rows)  # nothing written
+    assert all(r["Status"] == "" for r in rows)
 
 
 def test_contact_same_name_different_company_is_a_new_row(ws, capsys):
@@ -722,8 +698,6 @@ def test_contact_same_name_different_company_is_a_new_row(ws, capsys):
     rows = read_table((ws / "contacts.md").read_text(encoding="utf-8"))[1]
     assert [r["Company"] for r in rows] == ["Apex Digital", "Nimbus Logistics"]
 
-
-# --- no workspace ------------------------------------------------------------
 
 @pytest.mark.parametrize("argv", [
     ["today"], ["funnel"], ["contacts"], ["digest"],

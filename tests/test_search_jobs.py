@@ -1,8 +1,3 @@
-"""Tests for search_jobs.py — criteria parsing, knockouts, dedupe, ranking, run().
-
-Nothing here touches the network: `run()` is handed stub modules whose
-`search()` returns normalized records built with `_common.job_record`.
-"""
 import json
 import pathlib
 import re
@@ -26,7 +21,6 @@ TEMPLATE_PROFILE = (
 
 
 def job(**kw):
-    """A normalized record with sane defaults, overridable per test."""
     fields = {
         "id": "fake:1", "title": "Backend Engineer", "company": "Acme",
         "location": "Kuala Lumpur", "mode": "Hybrid", "salary_min": 10000,
@@ -41,7 +35,6 @@ def job(**kw):
 
 
 class StubSource:
-    """Minimal stand-in for a sources.* module."""
 
     def __init__(self, name, jobs, warnings=(), raises=None):
         self.NAME = name
@@ -62,8 +55,6 @@ class StubSource:
         return [dict(j) for j in self._jobs]
 
 
-# --- criteria read from the profile, observed through main() ---------------
-
 PROFILE_LABELS = {
     "keywords": "Search keywords / title variants", "country": "Job market / country I'm hunting in",
     "location": "Location", "boards": "Job boards to search", "salary": "Salary expectation",
@@ -73,13 +64,11 @@ PROFILE_LABELS = {
 
 
 def profile(**fields):
-    """A profile.md body with just the named fields; keywords default to one phrase."""
     fields = {"keywords": "backend engineer", **fields}
     return "".join(f"- **{PROFILE_LABELS[k]}:** {v}\n" for k, v in fields.items() if v is not None)
 
 
 def search_with(workspace, monkeypatch, capsys, md=None, argv=(), jobs=()):
-    """Run main() with every board a StubSource; only the first board returns `jobs`."""
     if md is not None:
         (workspace / "profile.md").write_text(md, encoding="utf-8")
     asked, stubs = [], {}
@@ -122,8 +111,6 @@ def test_main_on_the_unfilled_template_searches_with_defaults(workspace, monkeyp
 
 COUNTRY_CASES = [
     ("Singapore", "SG"),
-    # Today's behaviour: any other country is its first two letters. IN is India's code, not
-    # Indonesia's (ID); no board serves either, so the run warns. Open question for the owner.
     ("Indonesia", "IN"),
 ]
 
@@ -134,8 +121,6 @@ def test_main_searches_in_the_profile_country(workspace, monkeypatch, capsys, va
     assert r.board.calls[0]["country"] == country
 
 
-# Each row: the salary line, the search-floor line, the market, the floor the board is given.
-# A floor in the other market's currency stays local, so the board gets None.
 SALARY_CASES = [
     pytest.param("RM 9,000–12,000 / month", None, "Malaysia", 9000, id="monthly range"),
     pytest.param("up to 8 months bonus, SGD 7,500 / month", None, "Singapore", 7500, id="noise first"),
@@ -211,8 +196,6 @@ def test_the_sources_line_of_the_markdown(rows, expected):
     line = search_jobs.render_markdown(out["new"], out["knocked_out"], sources=out["sources"])
     assert line.splitlines()[-1] == expected
 
-
-# --- knockout ----------------------------------------------------------------
 
 FLOOR_AND_DEALBREAKERS = {
     "salary_min": 9000,
@@ -344,8 +327,6 @@ def test_boards_the_script_cannot_search_are_named_on_the_sources_line(
     assert ("not searched" in line) == bool(unsearched)
 
 
-# --- dedupe ------------------------------------------------------------------
-
 def test_dedupe_first_run_returns_all_and_records_first_seen():
     jobs = [job(id="fake:1"), job(id="fake:2", title="Platform Engineer")]
     out, seen = search_jobs.dedupe(jobs, {}, today="2026-09-22")
@@ -406,8 +387,6 @@ def test_dedupe_collapses_duplicates_and_keeps_distinct_postings(jobs, kept):
     assert [j["id"] for j in out] == kept
 
 
-# --- rank --------------------------------------------------------------------
-
 RANK_CASES = [
     ("freshness, then salary, then source",
      [job(id="a", posted="2026-09-10", salary_max=30000),
@@ -429,8 +408,6 @@ RANK_CASES = [
 def test_rank(jobs, order):
     assert [j["id"] for j in search_jobs.rank(jobs)] == order
 
-
-# --- run ---------------------------------------------------------------------
 
 BASE = {
     "keywords": ["backend engineer"], "location": "Kuala Lumpur", "country": "MY",
@@ -539,8 +516,6 @@ def test_run_returns_ranked_new_jobs():
     assert [j["id"] for j in out["new"]] == ["fake:2", "fake:1"]
 
 
-# --- render_markdown ---------------------------------------------------------
-
 def test_render_markdown_has_the_table_sections_and_sources_line():
     jobs = [job(id="fake:1")]
     knocked = [(job(id="fake:2", company="Gambling Bhd"), "dealbreaker: gambling industry")]
@@ -576,8 +551,6 @@ def test_render_markdown_escapes_pipes_in_titles():
     md = search_jobs.render_markdown([job(title="Engineer | Backend")], [], sources={})
     assert "Engineer \\| Backend" in md
 
-
-# --- main --------------------------------------------------------------------
 
 @pytest.fixture()
 def workspace(tmp_path, monkeypatch):
@@ -673,8 +646,6 @@ def test_get_sources_imports_the_real_modules():
     assert mods["mcf"].NAME == "mcf"
 
 
-# --- final review: the salary floor's currency, an unsupported country --------
-
 RM_FLOOR = {"salary_min": 15000, "salary_currency": "MYR"}
 
 FLOOR_CURRENCY_CASES = [
@@ -702,7 +673,6 @@ def test_run_keeps_a_foreign_floor_away_from_the_board_filter():
 
 
 def test_run_names_an_unsupported_country():
-    """The real jobstreet guard fires before any request; a request would fail the test."""
     from sources import jobstreet
 
     def no_network(*args, **kwargs):
@@ -719,8 +689,6 @@ def test_run_names_an_unsupported_country():
                           today="2026-09-22")
     assert out["sources"]["jobstreet"]["warnings"] == ["jobstreet: unsupported country ID"]
 
-
-# --- title variants, relevance, repeats and --limit ---------------------------------
 
 def table_titles(out):
     return [line.split("|")[5].strip() for line in out.splitlines() if re.match(r"\| \d+ \|", line)]

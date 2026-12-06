@@ -1,7 +1,3 @@
-"""Tests for interview.py — the interviews/ file contract, outcome updates and the question bank.
-
-Dates are pinned: the r-workspace fixture is written against --today 2026-10-01.
-"""
 import os
 import pathlib
 import shutil
@@ -25,14 +21,12 @@ FOLDER = pathlib.Path("interviews") / "harbour-payments-senior-backend-engineer"
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
-    """A copy of the fictional r-workspace with JOB_HUNT_DIR pointing at it."""
     shutil.copytree(FIXTURES / "scenarios" / "r-workspace", tmp_path, dirs_exist_ok=True)
     monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
     return tmp_path
 
 
 def run(capsys, *argv):
-    """Run the CLI in-process, returning (exit code, stdout)."""
     code = interview.main(list(argv))
     return code, capsys.readouterr().out
 

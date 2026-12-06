@@ -1,9 +1,3 @@
-"""Fixture-driven tests for the board source modules.
-
-Every parser here is pure: it is handed recorded bytes from
-tests/fixtures/recorded/ and must never touch the network. The only network
-paths (`search`/`detail`) are exercised through an injected `fetch`.
-"""
 import json
 import pathlib
 import re
@@ -33,7 +27,6 @@ def fx(name: str) -> bytes:
 
 
 def fetcher(status=200, body=b"", record=None):
-    """Return an injectable fetch that always answers (status, body)."""
 
     def fetch(url, headers=None, method="GET", payload=None):
         if record is not None:
@@ -42,8 +35,6 @@ def fetcher(status=200, body=b"", record=None):
 
     return fetch
 
-
-# --- parse_search: shape contract across all sources -------------------------
 
 SEARCH_CASES = [
     ("jobstreet-my", jobstreet, "jobstreet_my_search.json", "MY", 10),
@@ -80,8 +71,6 @@ def test_parse_search_accepts_str_as_well_as_bytes():
     text = fx("jobstreet_my_search.json").decode("utf-8")
     assert jobstreet.parse_search(text, country="MY")[0]["id"] == "jobstreet:94655291"
 
-
-# --- per-source field mapping -------------------------------------------------
 
 def test_jobstreet_parse_search_fields():
     jobs = jobstreet.parse_search(fx("jobstreet_my_search.json"), country="MY")
@@ -195,8 +184,6 @@ def test_linkedin_search_warns_when_cards_found_but_none_parsed():
     assert any("cards found but none parsed" in w for w in linkedin.LAST_WARNINGS)
 
 
-# --- parse_detail -------------------------------------------------------------
-
 def test_jobstreet_parse_detail():
     got = jobstreet.parse_detail(fx("jobstreet_detail.json"), country="MY")
     assert set(got) == DETAIL_KEYS
@@ -251,8 +238,6 @@ def test_parse_detail_on_junk_returns_empty_record():
             assert got[key] == ""
 
 
-# --- what the boards already return: skills and totals -------------------------
-
 def test_mcf_rows_keep_their_skill_tags_as_strings():
     jobs = mcf.parse_search(fx("mcf_search.json"), country="SG")
     first = json.loads(fx("mcf_search.json"))["results"][0]["skills"]
@@ -302,8 +287,6 @@ def test_linkedin_rejects_an_unsupported_country_like_the_other_boards(call):
         call()
 
 
-# --- salary parsing -----------------------------------------------------------
-
 def test_jobstreet_parse_salary_annual_label_is_monthly():
     payload = json.dumps({"data": [{
         "id": "1", "title": "Dev", "companyName": "Acme",
@@ -340,8 +323,6 @@ def test_linkedin_parse_search_annual_card_is_monthly():
 def test_linkedin_parse_salary_ignores_decimals(label, expected):
     assert linkedin.parse_salary(label) == expected
 
-
-# --- search(): request shape, fetch injection, warnings -----------------------
 
 def test_jobstreet_search_builds_v5_query_and_parses():
     calls = []
@@ -394,7 +375,7 @@ def test_linkedin_search_pages_and_stops_on_429():
     assert len(calls) == 2
     assert "start=0" in calls[0] and "start=25" in calls[1]
     assert "f_TPR=r604800" in calls[0]
-    assert naps == [linkedin.PAGE_DELAY]  # paused before page 2, not before page 1
+    assert naps == [linkedin.PAGE_DELAY]
     assert any("429" in w for w in linkedin.LAST_WARNINGS)
 
 
@@ -424,8 +405,6 @@ def test_detail_returns_none_on_http_error():
     for mod in (jobstreet, mcf, linkedin):
         assert mod.detail("1", country="MY", fetch=fetcher(500, b"")) is None
 
-
-# --- never-raise guards -------------------------------------------------------
 
 MALFORMED = [b"", b"not json at all", b"[1, 2, 3]", b'"just a string"', b"null"]
 
@@ -460,7 +439,6 @@ def test_search_survives_malformed_bodies_without_raising():
     ("metadata", "oops"),
 ])
 def test_mcf_parse_search_guards_nested_list_and_dict_fields(field, value):
-    """A string where the API normally sends a list/dict must not raise."""
     row = {"uuid": "u1", "title": "Dev", field: value}
     jobs = mcf.parse_search(json.dumps({"results": [row]}), country="SG")
     assert len(jobs) == 1
@@ -475,8 +453,6 @@ def test_mcf_parse_detail_guards_nested_fields():
                                country="SG")
         assert set(got) == DETAIL_KEYS and got["screening_questions"] == []
 
-
-# --- mode mapping -------------------------------------------------------------
 
 @pytest.mark.parametrize("display,expected", [
     ("On-site", "Onsite"), ("Hybrid", "Hybrid"), ("Remote", "Remote"),
@@ -503,8 +479,6 @@ def test_mcf_mode_mapping(arrangements, expected):
     }]})
     assert mcf.parse_search(payload, country="SG")[0]["mode"] == expected
 
-
-# --- warnings hygiene ---------------------------------------------------------
 
 def test_detail_clears_stale_warnings():
     for mod, country in ((jobstreet, "MY"), (mcf, "SG"), (linkedin, "MY")):

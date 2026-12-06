@@ -62,11 +62,9 @@ FALLBACK_LINE = ("Text layer not checked: no PDF text extractor here (pip instal
                  "pdftotext). Check the .docx master instead, or fall back to the pre-delivery "
                  "checklist and tell the user the check did not run.")
 PDFTOTEXT_TIMEOUT = 60
-MAX_WORDS = 900          # about two pages
+MAX_WORDS = 900
 TOP_LINES_DATE = 15
 TOP_LINES_TITLE = 5
-
-# --- normalising text for matching --------------------------------------------------
 
 _LIGATURE_RE = re.compile("[\ufb00-\ufb06]")
 
@@ -76,8 +74,6 @@ def _one_line(text: str, limit: int = 70) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-# --- extraction -----------------------------------------------------------------------
-
 _MD_STAR_BULLET_RE = re.compile(r"^(\s*)[*+]\s+")
 _MD_AUTOLINK_RE = re.compile(r"<((?:https?://|mailto:)[^>\s]+)>")
 
@@ -86,18 +82,12 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 
 
 def _link_text(label: str, url: str) -> str:
-    """A link as the built file reads it: the label, then the address in brackets unless the label is it."""
     shown = re.sub(r"^mailto:", "", url)
     label = label.strip()
     return label if not label or label in (url, shown) else f"{label} ({shown})"
 
 
 def markdown_to_text(md: str) -> str:
-    """A markdown draft as a parser would see the built file: no #, ** or link syntax.
-
-    `*` and `+` bullets become "- " so bullets read the same as in a .docx. A link reads
-    "label (address)" and an HTML comment, one line or many, reads as nothing.
-    """
     lines = []
     for line in _HTML_COMMENT_RE.sub("", md).splitlines():
         m = MD_HEADING_RE.match(line)
@@ -116,7 +106,6 @@ def _decode(data: bytes) -> str:
 
 
 def _pdf_text(path: Path) -> tuple[str, str]:
-    """pypdf if importable, else `pdftotext -raw`, else ("", "unavailable")."""
     problem = ""
     pypdf = optional_import("pypdf")
     if pypdf is not None:
@@ -144,13 +133,6 @@ def _pdf_text(path: Path) -> tuple[str, str]:
 
 
 def extract_text(path) -> tuple[str, str]:
-    """(text, method) for a .docx, .pdf, .md/.markdown or .txt file.
-
-    method is "docx-xml", "pypdf", "pdftotext-raw", "markdown", "text" or
-    "unavailable" (a PDF with no extractor on this machine). Raises OSError
-    when the file cannot be read and ValueError when it is not a readable
-    document of a supported type.
-    """
     path = Path(path)
     data = path.read_bytes()
     suffix = path.suffix.lower()
@@ -171,23 +153,10 @@ def extract_text(path) -> tuple[str, str]:
                      "pass a .docx, .pdf, .md or .txt")
 
 
-# --- keyword coverage -------------------------------------------------------------------
-
 _ALPHA_WORD_RE = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)*")
 
 
 def _keyword_regex(keyword: str) -> re.Pattern:
-    """How a keyword is found in extracted text.
-
-    Case-insensitive, except ALL-CAPS keywords and those with at most two
-    letters (REST is not "rest", Go is not "go"). Word-bounded: "-" or "&"
-    joined to a following letter continues the word (Go-to-market, R&D,
-    C-suite), and a keyword starting with "." needs a non-word, non-dot char
-    before it (.NET is not in tm.net.my). Whitespace inside a keyword matches
-    any whitespace; C++, C#, .NET and Node.js stay literal. A purely
-    alphabetic last word matches with or without a plural "s" (Payments ~
-    payment, API ~ APIs).
-    """
     k = fold(keyword)
     letters = sum(c.isalpha() for c in k)
     exact_case = k.isupper() or letters <= 2
@@ -195,11 +164,11 @@ def _keyword_regex(keyword: str) -> re.Pattern:
     last, plural = parts[-1], ""
     if letters > 2 and _ALPHA_WORD_RE.fullmatch(last):
         if k.isupper():
-            plural = "" if last.endswith("S") else "s?"           # API ~ APIs, never AWS ~ AW
+            plural = "" if last.endswith("S") else "s?"
         elif last.endswith("s") and not last.endswith("ss") and len(last) >= 4:
-            parts[-1], plural = last[:-1], "s?"                   # Payments ~ payment
+            parts[-1], plural = last[:-1], "s?"
         elif not last.endswith("s"):
-            plural = "s?"                                         # payment ~ Payments
+            plural = "s?"
     body = r"\s+".join(re.escape(part) for part in parts) + plural
     if k.startswith("."):
         left = r"(?<![\w.])"
@@ -210,10 +179,6 @@ def _keyword_regex(keyword: str) -> re.Pattern:
 
 
 def keyword_coverage(text: str, keywords) -> dict:
-    """{"present": [...], "missing": [...], "ratio": present/total} in keyword order.
-
-    Keywords are deduped case-insensitively (first spelling wins); blanks drop.
-    """
     folded = fold(text)
     present, missing, seen = [], [], set()
     for raw in keywords:
@@ -226,8 +191,6 @@ def keyword_coverage(text: str, keywords) -> dict:
     return {"present": present, "missing": missing,
             "ratio": round(len(present) / total, 3) if total else 0.0}
 
-
-# --- 6-second lint ------------------------------------------------------------------------
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?<![\w/.])\+?\(?\d[\d \t().-]{5,}\d(?![\w/])")
@@ -268,11 +231,6 @@ def _blank(m: re.Match) -> str:
 
 
 def _phones(text: str) -> list[str]:
-    """Phone-like runs of 7–15 digits.
-
-    Year ranges ("2019 - 2021"), parenthesised years ("(2017 - 2021)") and
-    amounts after a currency ("IDR 10.000.000") do not count.
-    """
     cleaned = _DATE_RANGE_RE.sub(_blank, _PAREN_YEAR_RE.sub(_blank, text))
     out = []
     for m in _PHONE_RE.finditer(cleaned):
@@ -284,12 +242,6 @@ def _phones(text: str) -> list[str]:
 
 
 def _is_phone_line(line: str) -> bool:
-    """A line that holds a phone number as contact text, not as a figure inside a sentence.
-
-    A number counts when it starts like a phone ("+", "(" or "0"), or the line has a separator
-    ("|", "·", "•", "@") or a label ("Phone", "Mobile"), or the line is short and no sentence
-    (under 4 other words, no closing full stop).
-    """
     for phone in _phones(line):
         rest = _EMAIL_RE.sub(" ", _URL_RE.sub(" ", line.replace(phone, " ")))
         words = re.findall(r"[^\W\d_]{2,}", rest)
@@ -300,13 +252,6 @@ def _is_phone_line(line: str) -> bool:
 
 
 def _lead_heading(line: str) -> str | None:
-    """"Experience" or "Projects" when `line` is a heading of that section, else None.
-
-    A heading is a bullet-free line of at most 6 words, with no sentence
-    punctuation or digit, that ends in experience, employment, history,
-    internship(s) or project(s): "Work Experience", "Internships",
-    "Experience & Projects". "User Experience Designer" is a job title.
-    """
     text = line.strip().rstrip(":").strip()
     words = text.split()
     if (not 0 < len(words) <= 6 or _LINT_BULLET_RE.match(line) or re.search(r"[.!?;@\d]", text)
@@ -318,7 +263,6 @@ def _lead_heading(line: str) -> str | None:
 
 
 def _first_lead_bullet(lines: list[str]) -> tuple[str | None, str | None]:
-    """(lead heading kind, text of the first bullet after it): the section that comes first."""
     for i, line in enumerate(lines):
         kind = _lead_heading(line)
         if kind:
@@ -336,10 +280,6 @@ def _is_plural(word: str) -> bool:
 
 
 def _has_measure(bullet: str) -> bool:
-    """A count, size, duration, percentage or number word. An estimate written "~30" or "200+"
-    is a measure. A version or a product name with digits (Laravel 11, x86, S3) and N+1 are
-    not: a short bare number after a capitalised word counts only when a plural noun follows
-    ("Handled 30 tickets")."""
     if _MEASURE_WORD_RE.search(bullet):
         return True
     tokens = [t.strip(",.;:()[]\"'") for t in bullet.split()]
@@ -369,23 +309,8 @@ def _has_measure(bullet: str) -> bool:
 
 
 def lint_six_second(text: str, target_title: str | None = None, method: str | None = None) -> list[str]:
-    """The recruiter's-skim lint: "ok", "FAIL", "warn" or "skip" lines, "<level> <check>: <why>".
-
-    Checks: contact (an email anywhere, and a 7+ digit phone as contact text in the
-    first 15 lines, never in a bullet or a summary sentence, as literal text), date
-    (a 19xx/20xx year in the first 15 lines), first-bullet (a measure in the first
-    bullet of the Experience or Projects section, whichever heading comes first; a
-    missing measure is a "warn" that says not to invent one, and a resume with
-    neither section is a "skip"), length (at most 900 words, about two pages),
-    ligatures (a "warn" naming each glyph in U+FB00-FB06, counted before any
-    normalising) and, with `target_title`, title (every 3+ letter word of it, bar
-    and/of/the, in the first 5 lines; "-" and space alike). With a PDF `method`
-    ("pypdf", "pdftotext-raw") date, first-bullet and title are skipped: a PDF's text
-    follows its columns and wraps its lines differently, it carries no list markers,
-    and its phone may sit anywhere.
-    """
     pdf = method in PDF_METHODS
-    ligatures = Counter(_LIGATURE_RE.findall(text))   # counted before _fold turns them back into letters
+    ligatures = Counter(_LIGATURE_RE.findall(text))
     text = fold(text)
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     findings = []
@@ -461,10 +386,7 @@ def lint_six_second(text: str, target_title: str | None = None, method: str | No
     return findings
 
 
-# --- anti-slop scan ---------------------------------------------------------------------------
-
 def get_slop_phrases(path=None) -> list[str]:
-    """The phrase list, one per line; blank lines and # comments skipped."""
     raw = Path(path or SLOP_FILE).read_text(encoding="utf-8-sig")
     return [s for s in (line.strip() for line in raw.splitlines()) if s and not s.startswith("#")]
 
@@ -478,11 +400,6 @@ def _phrase_regex(phrase: str) -> re.Pattern:
 
 
 def slop_scan(text: str, phrases=None) -> list[tuple[str, int]]:
-    """[(phrase, count)] for every banned phrase in `text`, most frequent first.
-
-    Overlapping hits count once, for the longest phrase ("dynamic team
-    player" is not also a "team player"); ties keep the list's order.
-    """
     if phrases is None:
         phrases = get_slop_phrases()
     folded = fold(text)
@@ -492,7 +409,7 @@ def slop_scan(text: str, phrases=None) -> list[tuple[str, int]]:
         if phrase and phrase not in order:
             order[phrase] = len(order)
             spans += [(m.start(), m.end(), phrase) for m in _phrase_regex(phrase).finditer(folded)]
-    spans.sort(key=lambda sp: (sp[0] - sp[1], sp[0]))          # longest first, then leftmost
+    spans.sort(key=lambda sp: (sp[0] - sp[1], sp[0]))
     taken, counts = [], {}
     for start, end, phrase in spans:
         if not any(start < t_end and t_start < end for t_start, t_end in taken):
@@ -500,8 +417,6 @@ def slop_scan(text: str, phrases=None) -> list[tuple[str, int]]:
             counts[phrase] = counts.get(phrase, 0) + 1
     return sorted(counts.items(), key=lambda hit: (-hit[1], order[hit[0]]))
 
-
-# --- report -------------------------------------------------------------------------------
 
 def _coverage_lines(label: str, cov: dict) -> list[str]:
     total = len(cov["present"]) + len(cov["missing"])

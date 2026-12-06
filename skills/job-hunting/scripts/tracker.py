@@ -36,34 +36,21 @@ from _common import (  # noqa: E402
     write_table, write_text_atomic)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-# Files of the plugin, not of the workspace: a line that points at one prints its real path.
 MARKET_PULSE_GUIDE = SCRIPT_DIR.parent / "references" / "market-pulse.md"
 PROFILE_TEMPLATE = SCRIPT_DIR.parent / "assets" / "profile-template.md"
-
-# --- vocabulary --------------------------------------------------------------
 
 STAGES = ("saved", "applied", "screen", "interview", "final", "offer",
           "accepted", "rejected", "withdrawn", "cold")
 TERMINAL_STAGES = frozenset({"accepted", "rejected", "withdrawn", "cold"})
-# Stages a row can go stale in: sent, not yet closed.
 OPEN_STAGES = frozenset({"applied", "screen", "interview", "final"})
 INTERVIEW_DUE_STAGES = frozenset({"screen", "interview", "final"})
-DEBRIEF_WINDOW_DAYS = 7  # an interview this recent with no debrief file is 'debrief due'
-# Funnel buckets. "Sent" is every stage but `saved`; a stage counts for every
-# bucket it has already passed through, judged by the row's current stage.
+DEBRIEF_WINDOW_DAYS = 7
 RESPONSE_STAGES = frozenset({"screen", "interview", "final", "offer", "accepted"})
 INTERVIEWED_STAGES = frozenset({"interview", "final", "offer", "accepted"})
 OFFER_STAGES = frozenset({"offer", "accepted"})
-# Stages that mean the application went out and has not been closed — the
-# only ones that back-fill an empty `Applied` cell.
 SENT_OPEN_STAGES = frozenset({"applied", "screen", "interview", "final", "offer"})
-# A `rejected` row only counts as a response when its Notes say a human
-# actually answered (see the funnel --help). The lookbehinds keep "no reply",
-# "never replied" and "without response" out of the response count.
 REPLY_NOTE_RE = re.compile(r"(?<!no )(?<!never )(?<!without )(reply|replied|response|rejected by)",
                            re.I)
-# A closed row remembers how far it got in a `reached: <stage>` Notes marker,
-# written by `set --stage rejected` (see _reached and the funnel --help).
 REACHED_RE = re.compile(r"\breached:?\s*(screen|interview|final|offer)\b", re.I)
 
 PIPELINE_COLUMNS = ["Company", "Role", "Source", "Channel", "Applied", "Stage",
@@ -82,7 +69,6 @@ IDLE_DAYS = 14
 
 BENCHMARKS = ("cold ~3% interview, referral ~40%, recruiter-inbound ~25% "
               "(Ashby, as of 2025/26; the market file, `market.md` §3, may hold a newer figure that wins)")
-# The profile's `Status` on a contact is the last touch sent; contacts.md defines the letters.
 TOUCH_CODES = {"c": "comment", "k": "connect", "m": "message", "f": "follow-up"}
 FRESH_LINE = "run search_jobs.py --days 2 for postings under 48 hours old."
 NOTHING_DUE = "Nothing due — run search_jobs.py --days 2 for fresh postings."
@@ -146,19 +132,15 @@ _FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.
 CRITERIA_LABELS = ("desired role(s)", "search keywords / title variants")
 
 
-# --- small helpers -----------------------------------------------------------
-
 def _cell(row: dict, key: str) -> str:
     return (row.get(key) or "").strip()
 
 
 def _stage(row: dict) -> str:
-    """The row's stage, lowercased; a blank stage reads as `saved`."""
     return _cell(row, "Stage").lower() or "saved"
 
 
 def _reached(row: dict) -> str:
-    """The furthest stage the row got to, even after it was closed."""
     stage = _stage(row)
     if stage in RESPONSE_STAGES or stage in ("applied", "saved"):
         return stage
@@ -167,7 +149,6 @@ def _reached(row: dict) -> str:
 
 
 def parse_date(value: str | None) -> datetime.date | None:
-    """`YYYY-MM-DD` -> date; None for blank or unparseable cells."""
     value = (value or "").strip()
     if not _DATE_RE.match(value):
         return None
@@ -178,7 +159,6 @@ def parse_date(value: str | None) -> datetime.date | None:
 
 
 def _as_date(value) -> datetime.date:
-    """Accept a date or an ISO string (so the pure functions take either)."""
     if isinstance(value, datetime.date):
         return value
     parsed = parse_date(str(value))
@@ -208,8 +188,6 @@ def _pct(part: int, whole: int) -> float:
     return round(part / whole * 100, 1) if whole else 0.0
 
 
-# --- file I/O ----------------------------------------------------------------
-
 def _read(path: Path, columns: list[str]) -> tuple[list[str], list[dict]]:
     if not path.exists():
         return list(columns), []
@@ -232,12 +210,10 @@ def contacts_path(ws: Path) -> Path:
 
 
 def load(ws: Path) -> tuple[list[str], list[dict]]:
-    """The pipeline table of `ws/pipeline.md` as (columns, rows)."""
     return _read(pipeline_path(ws), PIPELINE_COLUMNS)
 
 
 def save(ws: Path, columns: list[str], rows: list[dict]) -> None:
-    """Write `rows` back into the pipeline table of `ws/pipeline.md`."""
     _write(pipeline_path(ws), columns, rows)
 
 
@@ -250,7 +226,6 @@ def save_contacts(ws: Path, columns: list[str], rows: list[dict]) -> None:
 
 
 def set_review_line(ws: Path, iso: str) -> None:
-    """Point the `_Last weekly review: …_` line at `iso` (appending it if absent)."""
     path = pipeline_path(ws)
     md = path.read_text(encoding="utf-8") if path.exists() else ""
     line = f"_Last weekly review: {iso}_"
@@ -263,7 +238,6 @@ def set_review_line(ws: Path, iso: str) -> None:
 
 
 def _growth_table(profile_md: str) -> tuple[list[str], list[dict]]:
-    """The profile's Growth plan table; empty when it is missing or has no `Due` column."""
     heading = next((ln.strip() for ln in profile_md.splitlines()
                     if _GROWTH_HEADING_RE.match(ln.strip())), None)
     columns, rows = read_table(profile_md, heading) if heading else ([], [])
@@ -271,7 +245,6 @@ def _growth_table(profile_md: str) -> tuple[list[str], list[dict]]:
 
 
 def profile_upgrade_line(profile_md: str | None) -> str | None:
-    """What a profile made by an older version lacks, in one line; None for a current profile."""
     if profile_md is None:
         return None
     has_table = bool(_growth_table(profile_md)[0])
@@ -287,7 +260,6 @@ def profile_upgrade_line(profile_md: str | None) -> str | None:
 
 
 def has_search_criteria(profile_md: str) -> bool:
-    """True when the profile names a desired role or search keywords (a template hint or TBD does not count)."""
     for line in profile_md.splitlines():
         m = _FIELD_RE.match(line)
         if not m or m.group("label").strip().rstrip(":").strip().lower() not in CRITERIA_LABELS:
@@ -300,11 +272,6 @@ def has_search_criteria(profile_md: str) -> bool:
 
 
 def growth_plan(profile_md: str, date) -> tuple[list[dict], list[dict]]:
-    """(due, undated): open Growth plan rows due within a week or late, and open rows with no valid Due.
-
-    A profile with the old `Soft skills development` table, no table, or no `Due`
-    column yields nothing.
-    """
     date = _as_date(date)
     columns, rows = _growth_table(profile_md)
     if not columns:
@@ -323,7 +290,6 @@ def growth_plan(profile_md: str, date) -> tuple[list[dict], list[dict]]:
 
 
 def market_pulse_line(market_md: str | None, date) -> str | None:
-    """Why `market.md` needs a refresh, or None when it was refreshed within 30 days."""
     if market_md is None:
         return (f"market.md is missing — run `sh {SCRIPT_DIR / 'jh'} workspace.py init` to create it, "
                 f"then refresh it (follow `{MARKET_PULSE_GUIDE}`)")
@@ -342,16 +308,10 @@ def market_pulse_line(market_md: str | None, date) -> str | None:
 
 
 def _logged_dates(rows: list[dict]) -> list[datetime.date]:
-    """Every valid Applied and Last touch date in the pipeline."""
     return [d for r in rows for k in ("Last touch", "Applied") if (d := parse_date(r.get(k)))]
 
 
 def weekly_review_line(pipeline_md: str, rows: list[dict], date) -> str | None:
-    """Why the weekly review is due, or None.
-
-    Never with an empty pipeline. With no review on record it waits until the
-    first logged row is over 7 days old; after that, until the last review is.
-    """
     found = _REVIEW_DATE_RE.search(pipeline_md)
     stamp = found.group(1).strip() if found else ""
     if stamp in ("", "—"):
@@ -372,11 +332,6 @@ def weekly_review_line(pipeline_md: str, rows: list[dict], date) -> str | None:
 
 def applications_line(rows: list[dict], date, first_search: datetime.date | None = None,
                       source: str = "the first search") -> str | None:
-    """Why the pipeline looks idle, or None when something was logged in the last 14 days.
-
-    With nothing logged the 14 days count from `first_search` (the first search, or
-    the earliest other sign of use, named by `source`); with none there is nothing to say.
-    """
     logged = _logged_dates(rows)
     if rows and not logged:
         return None
@@ -396,18 +351,12 @@ def _read_optional(path: Path) -> str | None:
 
 
 def first_search(ws: Path) -> datetime.date | None:
-    """The day of the first search: the earliest date in seen-jobs.json (id -> first-seen date)."""
     seen = loads_or_empty(_read_optional(ws / "seen-jobs.json") or "")
     dates = [d for v in seen.values() if isinstance(v, str) and (d := parse_date(v))] if isinstance(seen, dict) else []
     return min(dates, default=None)
 
 
 def idle_start(ws: Path, profile_md: str) -> tuple[datetime.date | None, str]:
-    """(date, what it dates): the first search, else the earliest sign the workspace is in use.
-
-    Those are the profile's Market position date, the earliest date in a reviews/
-    file name, then the profile's Last updated date.
-    """
     searched = first_search(ws)
     if searched:
         return searched, "the first search"
@@ -424,14 +373,6 @@ def idle_start(ws: Path, profile_md: str) -> tuple[datetime.date | None, str]:
 
 
 def workspace_signals(ws: Path, rows: list[dict], date) -> dict:
-    """The today-view keys that come from profile.md, market.md, pipeline.md and seen-jobs.json.
-
-    A new workspace stays quiet. `Applications` and `Market pulse` need search
-    criteria on the profile (the scan has no role without them); `Applications`
-    also waits 14 days from the last logged activity or, with none, the first search
-    or other dated sign of use;
-    `Weekly review` needs rows, and a week since the first one.
-    """
     profile = _read_optional(ws / "profile.md")
     growth_due, growth_undated = growth_plan(profile or "", date)
     ready = profile is not None and has_search_criteria(profile)
@@ -446,10 +387,7 @@ def workspace_signals(ws: Path, rows: list[dict], date) -> dict:
     }
 
 
-# --- today view (pure) -------------------------------------------------------
-
 def _last_activity(row: dict) -> tuple[str, datetime.date] | None:
-    """The row's newest sign of life: its Last touch, else its Applied date."""
     for label, key in (("last touch", "Last touch"), ("applied", "Applied")):
         if (d := parse_date(row.get(key))) is not None:
             return label, d
@@ -457,7 +395,6 @@ def _last_activity(row: dict) -> tuple[str, datetime.date] | None:
 
 
 def _row_problems(row: dict) -> list[dict]:
-    """What keeps an open row out of the sections above: a stage outside the list, a bad date, no date."""
     stage = _stage(row)
     if stage in TERMINAL_STAGES:
         return []
@@ -481,13 +418,6 @@ def _fix_line(problem: dict) -> str:
 def today_data(rows: list[dict], contacts_rows: list[dict], date,
                debriefs: dict[str, str] | None = None,
                signals: dict | None = None) -> dict:
-    """The today view as structured data — no I/O, no clock.
-
-    `debriefs` maps a row slug (`interview_slug(company, role)`) to its newest
-    debrief date (ISO); a recent interview row without one is "debrief due".
-    `signals` is the output of `workspace_signals` (profile upgrade, growth plan,
-    applications, weekly review, market pulse); without it those keys are empty.
-    """
     date = _as_date(date)
     horizon = date + datetime.timedelta(days=INTERVIEW_WINDOW_DAYS)
     debriefs = debriefs or {}
@@ -554,7 +484,6 @@ def _who(row: dict) -> str:
 
 
 def _status_text(contact: dict) -> str:
-    """A contact's Status, labelled; the single-letter touch codes are spelled out."""
     status = _cell(contact, "Status")
     code = TOUCH_CODES.get(status.lower())
     return f"last sent: {code}" if code else f"status: {status}"
@@ -591,7 +520,6 @@ def _section(title: str, items: list[str], note: str = "") -> list[str]:
 def today_report(rows: list[dict], contacts_rows: list[dict], date,
                  debriefs: dict[str, str] | None = None,
                  signals: dict | None = None) -> str:
-    """The today view as markdown — sections omitted when empty."""
     data = today_data(rows, contacts_rows, date, debriefs, signals)
     day = _as_date(date)
     out = [f"## Today — {data['date']}", ""]
@@ -602,8 +530,6 @@ def today_report(rows: list[dict], contacts_rows: list[dict], date,
     out += _section("Overdue", [
         line(r, f"due {_cell(r, 'Due')} ({_days(_age(r, 'Due', day))} late) · {_next_action(r)}")
         for r in data["overdue"]])
-    # The Due on an interview-stage row is usually the interview date, but it
-    # may be any next action — so show that action instead of assuming.
     out += _section("Debriefs due", [
         line(r, f"due {_cell(r, 'Due')} ({_days(_age(r, 'Due', day))} ago) · {_next_action(r)} "
                 f"· no debrief yet → if this was the interview, run `/job-hunter:interview debrief`")
@@ -636,18 +562,15 @@ def today_report(rows: list[dict], contacts_rows: list[dict], date,
         f"- {_cell(r, 'Skill')} · {'Due ' + repr(_cell(r, 'Due')) if _cell(r, 'Due') else 'no Due'} "
         f"→ set YYYY-MM-DD in profile.md §9" for r in data["growth_bad_due"]],
         note="never listed under Growth due until the date is fixed")
-    # The order to act in: the quick question, the review, then the long market refresh.
     for title, key in (("Applications", "applications"), ("Weekly review", "weekly_review"),
                        ("Market pulse", "market_pulse")):
         if data[key]:
             out += [f"**{title}** — {data[key]}", ""]
 
-    if len(out) == 2:  # nothing but the header
+    if len(out) == 2:
         return "\n".join(out + [NOTHING_DUE, ""])
     return "\n".join(out + [f"**Fresh postings** — {FRESH_LINE}", ""])
 
-
-# --- funnel (pure) -----------------------------------------------------------
 
 def _is_response(row: dict) -> bool:
     stage = _stage(row)
@@ -673,7 +596,7 @@ def _group(rows: list[dict], column: str) -> list[dict]:
     groups: dict[str, tuple[str, list[dict]]] = {}
     for row in rows:
         if not _cell(row, column) and _stage(row) == "saved":
-            continue  # never sent: an "(unset)" bucket of zeros says nothing
+            continue
         label = _cell(row, column) or "(unset)"
         _, members = groups.setdefault(label.lower(), (label, []))
         members.append(row)
@@ -682,7 +605,6 @@ def _group(rows: list[dict], column: str) -> list[dict]:
 
 
 def funnel(rows: list[dict]) -> dict:
-    """Sent -> response -> interview -> offer counts by channel and by source."""
     return {
         "channels": _group(rows, "Channel"),
         "sources": _group(rows, "Source"),
@@ -691,7 +613,6 @@ def funnel(rows: list[dict]) -> dict:
 
 
 def diagnose(f: dict) -> tuple[str, str]:
-    """(leak stage, the one recommended change) — takes a funnel or a totals dict."""
     c = f.get("total", f)
     sent, responses = int(c.get("sent", 0)), int(c.get("responses", 0))
     interviews, offers = int(c.get("interviews", 0)), int(c.get("offers", 0))
@@ -721,7 +642,6 @@ def _funnel_table(label: str, buckets: list[dict], total: dict) -> str:
 
 
 def funnel_report(rows: list[dict], date) -> str:
-    """The funnel as markdown: two tables, the benchmarks line, the leak diagnosis."""
     f = funnel(rows)
     leak, fix = diagnose(f)
     return "\n".join([
@@ -738,7 +658,6 @@ def funnel_report(rows: list[dict], date) -> str:
 
 
 def contacts_report(contacts_rows: list[dict], date) -> str:
-    """Contacts whose Next touch is due, oldest first."""
     due = today_data([], contacts_rows, date)["contacts_due"]
     day = _as_date(date).isoformat()
     if not due:
@@ -753,8 +672,6 @@ def contacts_report(contacts_rows: list[dict], date) -> str:
             f"{' · ' + _cell(c, 'Notes') if _cell(c, 'Notes') else ''}")
     return "\n".join(lines + [""])
 
-
-# --- commands ----------------------------------------------------------------
 
 def _has_workspace(ws: Path) -> bool:
     return pipeline_path(ws).exists()
@@ -779,7 +696,6 @@ def _is_same(a: str, b: str) -> bool:
 
 
 def _matches(rows: list[dict], field: str, value: str) -> list[dict]:
-    """Exact case-insensitive matches, falling back to substring matches."""
     needle = (value or "").strip().lower()
     exact = [r for r in rows if _is_same(r.get(field), needle)]
     if exact:
@@ -788,7 +704,6 @@ def _matches(rows: list[dict], field: str, value: str) -> list[dict]:
 
 
 def _apply_fields(row: dict, args, touch: str, *, creating: bool) -> None:
-    """Copy the given flags onto `row`; Last touch always becomes `touch`."""
     for flag, column in (("source", "Source"), ("channel", "Channel"),
                          ("next_", "Next action"), ("due", "Due"), ("resume", "Resume"),
                          ("applied", "Applied")):
@@ -808,8 +723,6 @@ def _apply_fields(row: dict, args, touch: str, *, creating: bool) -> None:
     for extra in (getattr(args, "note", None), getattr(args, "url", None)):
         if extra:
             row["Notes"] = _append_note(_cell(row, "Notes"), extra)
-    # An open sent row carries the date it went out; a row closed straight
-    # from `saved` (cold, withdrawn) never had one.
     if not _cell(row, "Applied") and _stage(row) in SENT_OPEN_STAGES:
         row["Applied"] = touch
     row["Last touch"] = touch
@@ -898,11 +811,6 @@ _DEBRIEF_NAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-debrief-")
 
 
 def debrief_dates(ws: Path) -> dict[str, str]:
-    """Row slug -> newest debrief date, from file NAMES under interviews/ only.
-
-    File contract shared with interview.py (never imported):
-    interviews/<slug>/<YYYY-MM-DD>-debrief-<round_type>[-2].md
-    """
     found: dict[str, str] = {}
     for path in (ws / "interviews").glob("*/*-debrief-*.md"):
         m = _DEBRIEF_NAME_RE.match(path.name)
@@ -960,8 +868,6 @@ def cmd_digest(ws: Path, args, date: datetime.date) -> int:
     print(f"Wrote {out}\nLast weekly review in pipeline.md is now {iso}.")
     return 0
 
-
-# --- CLI ---------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tracker.py", description=__doc__,

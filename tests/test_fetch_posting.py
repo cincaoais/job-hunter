@@ -1,9 +1,3 @@
-"""Tests for fetch_posting.py.
-
-Nothing here touches the network: the board path is exercised through the
-sources' injectable `fetch`, the generic path through an injected `get`, and
-the stealth-browser path through a fake `cloakbrowser` module.
-"""
 import pathlib
 import sys
 
@@ -24,7 +18,6 @@ def fx(name: str) -> bytes:
 
 
 def getter(status=200, body=b"", record=None):
-    """An injectable http_get replacement that always answers (status, body)."""
 
     def get(url, headers=None, timeout=20):
         if record is not None:
@@ -33,8 +26,6 @@ def getter(status=200, body=b"", record=None):
 
     return get
 
-
-# --- classify ----------------------------------------------------------------
 
 CLASSIFY_CASES = [
     ("jobstreet-my", "https://my.jobstreet.com/job/94655291",
@@ -86,8 +77,6 @@ def test_classify(url, expected):
     assert fp.classify(url) == expected
 
 
-# --- generic_extract ---------------------------------------------------------
-
 PAGE = """<html><head><title>Senior Backend Engineer &amp; Lead - Acme</title>
 <script>var tracker = 1;</script><style>body{color:red}</style></head>
 <body>
@@ -129,8 +118,6 @@ def test_generic_extract_falls_back_to_body_without_main():
     assert "Role at Foo" not in got["text"]
 
 
-# --- render_posting ----------------------------------------------------------
-
 JOB = {
     "source": "jobstreet",
     "url": "https://my.jobstreet.com/job/94655291",
@@ -160,7 +147,7 @@ def test_render_posting_frontmatter_keys_in_order():
 def test_render_posting_body_and_values():
     md = fp.render_posting(JOB)
     assert "source: jobstreet" in md
-    assert "url: https://my.jobstreet.com/job/94655291" not in md  # a URL has a colon
+    assert "url: https://my.jobstreet.com/job/94655291" not in md
     assert 'url: "https://my.jobstreet.com/job/94655291"' in md
     assert "company: Electronic Arts" in md
     assert "fetched: 2026-09-22" in md
@@ -190,8 +177,6 @@ def test_render_posting_accepts_salary_label_and_text_aliases():
     assert "salary: SGD 8k" in md
     assert "pasted body" in md
 
-
-# --- save --------------------------------------------------------------------
 
 @pytest.fixture()
 def ws(tmp_path, monkeypatch):
@@ -240,8 +225,6 @@ def test_save_falls_back_when_company_and_title_are_empty(ws):
     path = fp.save({"source": "pasted", "description_md": "body"})
     assert path == ws / "postings" / "pasted-posting.md"
 
-
-# --- board routing -----------------------------------------------------------
 
 def test_jobstreet_url_routes_to_the_jobstreet_detail_api():
     calls = []
@@ -306,8 +289,6 @@ def test_main_exit_4_when_the_board_has_no_such_job(monkeypatch, capsys):
     assert fp.main(["https://my.jobstreet.com/job/1"]) == 4
     assert "not found" in capsys.readouterr().err.lower()
 
-
-# --- generic fetch, blocking and the browser fallback ------------------------
 
 def test_generic_retries_once_with_a_browser_user_agent():
     calls = []
@@ -423,8 +404,6 @@ def test_network_failure_is_reported_not_raised(monkeypatch, capsys):
     assert "not found" in err and "https://jobs.example.com/roles/7" in err
 
 
-# --- CLI ---------------------------------------------------------------------
-
 def test_main_prints_markdown_by_default(monkeypatch, capsys):
     monkeypatch.setattr(fp, "http_get", getter(200, PAGE.encode()))
     assert fp.main(["https://jobs.example.com/roles/7"]) == 0
@@ -516,11 +495,6 @@ def test_a_full_page_never_starts_the_browser(monkeypatch):
 
 
 class LazyPage(FakePage):
-    """An app shell: innerText is empty until the page has settled.
-
-    `waiter` names the only wait call this page supports; the other one
-    raises, the way a simpler page object would.
-    """
 
     def __init__(self, waiter="wait_for_load_state"):
         super().__init__(text="Rendered after hydration. " * 12)
@@ -565,8 +539,6 @@ def test_browser_sleeps_for_a_page_that_cannot_wait(monkeypatch):
     assert "Rendered after hydration." in job["description_md"]
 
 
-# --- fix round 1 -------------------------------------------------------------
-
 FORM_WRAPPED = (
     "<html><head><title>Staff Engineer at Workday Inc</title></head><body><form>"
     "<main><h2>Staff Engineer</h2>"
@@ -576,7 +548,6 @@ FORM_WRAPPED = (
 
 
 def test_generic_extract_keeps_a_form_wrapped_description(monkeypatch):
-    """Workday/Lever/SmartRecruiters nest the JD inside the apply <form>."""
     def boom(name):
         raise AssertionError("a form-wrapped page must not need the browser")
 
@@ -605,7 +576,7 @@ def test_a_200_page_that_says_access_denied_is_still_parsed(monkeypatch):
             "run the quarterly red-team exercise, review every rule change that "
             "touches the edge, and mentor two engineers who are new to the "
             "security side of the stack.</p></main></body></html>")
-    assert fp.looks_blocked(200, page) is True  # the words are in the JD
+    assert fp.looks_blocked(200, page) is True
     monkeypatch.setattr(fp, "http_get", getter(200, page.encode()))
     job, reason = fp.fetch("https://acme.com/jobs/security-engineer")
     assert reason == ""
@@ -634,7 +605,7 @@ def test_board_location_salary_and_posted_reach_the_frontmatter():
     assert job["posted"] == "2026-09-16"
     md = fp.render_posting(job)
     assert '\nlocation: "D05 Pasir Panjang, Hong Leong Garden, Clementi New Town"\n' in md
-    assert "\nsalary: SGD 4,000 - 6,500 per month\n" not in md  # it has a comma
+    assert "\nsalary: SGD 4,000 - 6,500 per month\n" not in md
     assert '\nsalary: "SGD 4,000 - 6,500 per month"\n' in md
     assert "\nposted: 2026-09-16\n" in md
 
@@ -649,8 +620,6 @@ def test_jobstreet_location_and_posted_reach_the_frontmatter():
     assert "\nposted: 2026-09-15\n" in md
     assert "\nsalary:\n" in md  # this advertiser published none
 
-
-# --- final review: a still-blocked browser page is never a posting ------------
 
 GLASSDOOR_WALL = (
     "Help Us Protect Glassdoor\n"

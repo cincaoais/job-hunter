@@ -38,7 +38,6 @@ _FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
 
 def parse_frontmatter(text: str) -> dict:
-    """`key: value` pairs from the leading `---` block; double-quoted values are JSON strings."""
     match = _FRONTMATTER_RE.match(text.replace("\r\n", "\n"))
     fields = {}
     for line in match.group(1).splitlines() if match else []:
@@ -69,7 +68,6 @@ def _same(a: str | None, b: str | None) -> bool:
 
 
 def find_row(ws: Path, company: str, role: str) -> dict | None:
-    """The pipeline row for this company and role, ignoring case and spacing."""
     _, rows = read_table((ws / "pipeline.md").read_text(encoding="utf-8"))
     return next((r for r in rows if _same(r.get("Company"), company) and _same(r.get("Role"), role)), None)
 
@@ -79,7 +77,6 @@ def row_folder(ws: Path, row: dict) -> Path:
 
 
 def free_path(folder: Path, stem: str) -> Path:
-    """`<stem>.md`, else `<stem>-2.md`, `-3`… — never an existing file."""
     path, n = folder / f"{stem}.md", 1
     while path.exists():
         n += 1
@@ -110,7 +107,6 @@ def _no_row(args) -> int:
 
 
 def records(ws: Path, kind: str) -> list[tuple[dict, str, Path]]:
-    """Every interview file of one kind, oldest first by frontmatter date then name."""
     found = []
     for path in (ws / "interviews").glob("*/*.md"):
         text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
@@ -164,7 +160,6 @@ def _norm(question: str) -> str:
 
 
 def build_bank(debriefs: list, mocks: list, date: str) -> str:
-    """The question bank: real questions by theme, questions with no story, the re-practice queue."""
     asked, no_story = {}, []
     for fields, text, _ in debriefs:
         for row in read_table(text, "## Questions asked")[1]:

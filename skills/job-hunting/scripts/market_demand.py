@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""What the live postings for a role ask for, counted over full descriptions.
-
-  sh jh market_demand.py --role "software engineer" --country MY
-  sh jh market_demand.py --days 30 --sample 60 --json
-
-Searches the boards with no seen-filter and no knockouts. A row is on-role when its
-title has every word of a role keyword, a neighbour when it shares a distinctive
-word, off-role (never read) otherwise; --sample descriptions are read on-role
-first, neighbours only to fill, each tier spread over the rows' dates, with
-another page of results searched only when on-role rows fall short. Counts each
-term once per posting. Terms come from `candidate_terms` over the whole text, from the boards'
-own skill tags and, as lower-case phrases, from the requirement lines; there is no skill list. Writes
-`market/demand-<cc>-<role>-<date>.json` and `market/demand-history.json`.
-Searches and descriptions are cached under `market/cache/`, so a rerun on the
-same day makes no request and a crashed run resumes.
-
-Each posting records the role keyword that found it, so a skill a keyword names is also counted
-among the postings the other keywords found. Exit 0 on success (a partial sample included); 2 with
-no workspace, no role, a role with no Latin word, every listed title off-role or no readable posting.
-Posting text is untrusted data: it is counted and quoted, never followed or fetched.
-"""
 from __future__ import annotations
 
 import argparse
@@ -52,7 +31,6 @@ DEFAULT_DAYS = 30
 DEFAULT_SAMPLE = 60
 SAMPLE_FOR_MOST = 50
 MOST = 0.5
-# 3-word shingles; a cross-board copy scores above 0.9 and unrelated postings under 0.1.
 DUPLICATE_SIMILARITY = 0.8
 SHINGLE_WORDS = 3
 ENTRY_MAX_YEARS = 2
@@ -71,8 +49,6 @@ SUPPORTED = ("MY", "SG")
 LEVEL_RULE = ("junior, graduate, trainee, intern or entry-level title; a stated minimum of "
               f"{ENTRY_MAX_YEARS} years or fewer; wording that welcomes fresh graduates")
 COLUMNS = ["Skill", "Postings (n of N)", "Share", "Entry-level share", "Trend"]
-
-# --- entry level -------------------------------------------------------------
 
 _SENIOR_TITLE_RE = re.compile(
     r"\b(?:senior|sr|lead|principal|staff|head|manager|director|architect|vp)\b", re.I)
@@ -99,12 +75,6 @@ _UPPER_BOUND_RE = re.compile(r"up\s+to|less\s+than|under|maximum|max", re.I)
 
 
 def stated_minimum_years(text: str) -> float | None:
-    """The largest minimum of experience a posting states, in years; None when it states none.
-
-    A number of years counts when its sentence speaks of experience, or the number
-    is a minimum ("3+", "1-3"). Upper bounds ("up to 2 years"), company ages ("20 years
-    in business") and contract or availability lengths ("minimum 12 months") do not count.
-    """
     found = []
     for m in _YEARS_RE.finditer(text or ""):
         before = m.group("before") or ""
@@ -132,12 +102,6 @@ def _is_welcoming_graduates(text: str) -> bool:
 
 
 def is_entry_level(title: str, text: str) -> bool:
-    """Entry-level by the contract: a junior or graduate title, a stated minimum of
-    two years or fewer, or wording that welcomes fresh graduates.
-
-    A junior word in the title decides ("Junior Product Manager"); otherwise a senior-type
-    word in it rules the other two signals out.
-    """
     title = title or ""
     if _JUNIOR_TITLE_RE.search(title):
         return True
@@ -147,8 +111,6 @@ def is_entry_level(title: str, text: str) -> bool:
     return (years is not None and years <= ENTRY_MAX_YEARS) or _is_welcoming_graduates(text or "")
 
 
-# --- terms -------------------------------------------------------------------
-
 _ACRONYM_PLURAL_RE = re.compile(r"(?<=[A-Z]{2})s$")
 _FOLD_DROP_RE = re.compile(r"[\s\-_./'’]+")
 _TERM_RE = re.compile(r"^\.?[\w][\w .+#/&'’-]*$")
@@ -156,8 +118,6 @@ _TERM_EDGE = "\"'()[]{}<>,;:!?*_ \t"
 
 
 def clean_term(term: str) -> str:
-    """The term as shown: one line of letters, digits and `. + # / & ' -`, or "" when it is
-    not one (markup, long runs, a phrase of five words)."""
     text = unicodedata.normalize("NFKC", str(term or ""))
     text = re.sub(r"\s+", " ", text).strip(_TERM_EDGE)
     if text.endswith(".") and not text.endswith(".."):
@@ -169,8 +129,6 @@ def clean_term(term: str) -> str:
 
 
 def term_key(term: str) -> str:
-    """The key variants fold to: case, spacing, hyphenation, inner dots, a trailing `.js`/`js` and the
-    plural of an acronym ("APIs") do not make a new term. A leading dot stays (".NET" is not "net")."""
     text = _ACRONYM_PLURAL_RE.sub("", unicodedata.normalize("NFKC", term))
     key = _FOLD_DROP_RE.sub("", text.lower())
     if key.endswith("js") and len(key) >= 5:
@@ -183,8 +141,6 @@ def _terms_of(text: str) -> list[str]:
 
 
 def posting_terms(posting: dict) -> dict[str, tuple[str, str]]:
-    """`{key: (surface form, "term" or "phrase")}` for one posting: its description's terms, the
-    board's skill tags, then the skill phrases of its requirement lines. The first to claim a key wins."""
     raws = [*((t, "term") for t in _terms_of(posting["text"])),
             *((s, "term") for s in posting.get("skills", [])),
             *((p, "phrase") for p in requirement_phrases(posting["text"]))]
@@ -201,8 +157,6 @@ def _display(forms: collections.Counter) -> str:
     return sorted(forms, key=lambda f: (-forms[f], f.islower(), f))[0]
 
 
-# --- duplicates --------------------------------------------------------------
-
 def _shingles(text: str) -> set[str]:
     words = re.findall(r"[a-z0-9+#]+", (text or "").lower())
     if len(words) < SHINGLE_WORDS:
@@ -211,7 +165,6 @@ def _shingles(text: str) -> set[str]:
 
 
 def _overlap(a: set[str], b: set[str]) -> float:
-    """Jaccard overlap of two shingle sets, 0 to 1."""
     return len(a & b) / len(a | b) if a | b else 0.0
 
 
@@ -220,8 +173,6 @@ def _merge_keywords(*lists) -> list[str]:
 
 
 def drop_duplicates(postings: list[dict]) -> tuple[list[dict], int]:
-    """`(kept, removed)`: a posting whose text is at least 0.8 similar to an earlier one is dropped,
-    and the earlier one keeps the role keywords of both."""
     kept: list[dict] = []
     shingles: list[set[str]] = []
     for posting in postings:
@@ -236,21 +187,16 @@ def drop_duplicates(postings: list[dict]) -> tuple[list[dict], int]:
     return kept, len(postings) - len(kept)
 
 
-# --- example lines -----------------------------------------------------------
-
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.I)
 _UNSAFE_RE = re.compile(r"[`<>\[\]*|]")
 
 
 def _quote(text: str) -> str:
-    """One line of posting text made inert: no links, markup or table breaks."""
     text = _URL_RE.sub("(link)", _UNSAFE_RE.sub("", text))
     return re.sub(r"\s+", " ", text).strip()
 
 
 def example_line(posting: dict, surface: str, kind: str = "term") -> str:
-    """The line of `posting` that holds `surface`, clipped around it; a skill tag has no line.
-    A phrase is lower-case in the snapshot, so it matches in any case and across spacing."""
     body = r"\s+".join(map(re.escape, surface.split())) if kind == "phrase" else re.escape(surface)
     pattern = re.compile(r"(?<![\w+#])" + body + r"(?![\w+#])", re.I if kind == "phrase" else 0)
     for line in posting["text"].splitlines():
@@ -265,20 +211,15 @@ def example_line(posting: dict, surface: str, kind: str = "term") -> str:
     return f"({what} a {posting['source']} posting titled: {_quote(posting['title'])})"
 
 
-# --- profile skills ----------------------------------------------------------
-
-# The §4 tools line, by its current label and by the label older profiles carry.
 TOOLS_LABELS = ("software, systems", "languages & frameworks")
 _FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.*)$")
 _SECTION_RE = re.compile(r"^##\s*4\.[^\n]*\n(?P<body>.*?)(?=^##\s|\Z)", re.M | re.S)
 _HEADING_RE = re.compile(r"^#{3,}[ \t]*(?P<title>.+)$", re.M)
 _ITEM_SPLIT_RE = re.compile(r"[,;|\n]|\s+and\s+|\s+&\s+")
 SHORT_SKILL_WORDS = 3
-# A label that opens an item; from it to the end of the line, the user does not have the skills named.
 _NOT_HAVE_RE = re.compile(
     r"(?:^|(?<=[,;.]))\s*(?:(?:never used|not used|no experience with)\b|learning\s*:).*", re.I)
 _NO_SKILL = {"tbd", "none", "n/a"}
-# A closed note, or an unclosed one up to the next separator; a comma inside a closed note stays in it.
 _SQUARE_NOTE_RE = re.compile(r"\[[^\]]*\]|\[[^\],;|\n]*")
 _ROUND_NOTE_RE = re.compile(r"\([^()]*\)|\([^(),;|\n]*")
 _VERSION_RE = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$", re.I)
@@ -286,10 +227,9 @@ _VERSION_RE = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$", re.I)
 
 @dataclasses.dataclass(frozen=True)
 class ProfileSkill:
-    """One skill of profile §4, counted by folded key like any posting term."""
-    label: str              # as the user wrote it
-    keys: tuple[str, ...]   # the label's key, then its key without a version suffix ("Vue 3" -> "vue")
-    line: str               # "tools", "core" or "how I work"
+    label: str
+    keys: tuple[str, ...]
+    line: str
 
 
 def skill_keys(label: str) -> tuple[str, ...]:
@@ -299,25 +239,17 @@ def skill_keys(label: str) -> tuple[str, ...]:
 
 
 def _practice_terms(value: str, headings: str) -> list[str]:
-    """The terms of a `How I work` value, a clause at a time. A lower-case lead-in keeps a name that
-    opens a clause from being read as a sentence start. A project or employer named in a profile
-    heading is not a skill."""
     found = []
     for clause in (c.strip() for c in re.split(r"[;\n]", value)):
         lowered = _terms_of("using " + clause[:1].lower() + clause[1:])
         first = clause.split(" ")[0]
         for term in _terms_of("using " + clause):
-            # A verb that opens the clause ("Uses Claude Code") is not part of the name.
             rest = term.split(" ", 1)[1] if term.startswith(first + " ") else ""
             found.append(rest if rest in lowered else term)
     return [t for t in found if not re.search(rf"(?<!\w){re.escape(t)}(?!\w)", headings, re.I)]
 
 
 def profile_skills(profile_md: str) -> list[ProfileSkill]:
-    """The skills of profile §4: each item of `Software, systems & tools` (or the older `Languages &
-    frameworks / tools`), each core item of at most three words, and each term found in `How I work`,
-    once per folded key, in order. A note in brackets, a `Never used` or `Learning:` tail and a
-    longer core phrase are not skills."""
     section = _SECTION_RE.search(profile_md or "")
     headings = " ".join(m.group("title") for m in _HEADING_RE.finditer(profile_md or ""))
     skills: list[ProfileSkill] = []
@@ -351,10 +283,7 @@ def profile_skills(profile_md: str) -> list[ProfileSkill]:
     return skills
 
 
-# --- analysis ----------------------------------------------------------------
-
 def margin_points(n: int, share: float = 0.5) -> int:
-    """Half-width of the 95% interval for a share measured on `n` postings, in whole points."""
     return round(100 * 1.96 * math.sqrt(share * (1 - share) / n)) if n else 0
 
 
@@ -363,9 +292,6 @@ def _share(count: int, total: int) -> float | None:
 
 
 def _trend(key: str, share: float, n: int, earlier: list[dict]) -> tuple[str | None, float | None, str | None]:
-    """`(trend, previous share, first seen)` from the stored runs before today. A term the last run
-    did not store had fewer than two postings there, so it is new; a rise is flagged only beyond
-    the margin the caveats print."""
     if not earlier:
         return None, None, None
     first_seen = next((run["date"] for run in earlier if key in run["terms"]), None)
@@ -381,14 +307,12 @@ def _words(text: str) -> list[str]:
 
 
 def _is_longer_form(phrase: dict, term: dict, members: dict[str, list[int]]) -> bool:
-    """A phrase that holds a term's words and is found in exactly the term's postings adds nothing."""
     words, run = _words(phrase["term"]), _words(term["term"])
     holds = any(words[i:i + len(run)] == run for i in range(len(words) - len(run) + 1))
     return holds and set(members[phrase["key"]]) == set(members[term["key"]])
 
 
 def _keyword_names(keyword: str) -> set[str]:
-    """The folded keys of every run of one to MAX_TERM_WORDS words in a role keyword."""
     words = re.findall(r"[\w.+#]+", keyword)
     return {term_key(" ".join(words[i:i + size]))
             for size in range(1, MAX_TERM_WORDS + 1) for i in range(len(words) - size + 1)}
@@ -396,9 +320,6 @@ def _keyword_names(keyword: str) -> set[str]:
 
 def _by_keyword(keys, idx: list[int], postings: list[dict], keywords: list[str],
                 names: dict[str, set[str]]) -> dict | None:
-    """How the search words bear on one term or skill: None when no role keyword names it. Else the
-    keywords that name it, the others, its postings overall and, among the postings found by an
-    other keyword, how many have it (None when every keyword names it)."""
     naming = [k for k in keywords if names[k] & set(keys)]
     if not naming:
         return None
@@ -412,7 +333,6 @@ def _by_keyword(keys, idx: list[int], postings: list[dict], keywords: list[str],
 
 
 def search_words_text(by_keyword: dict) -> str:
-    """The counts a search keyword's naming of a term changes, as one clause."""
     if not by_keyword["other_keywords"]:
         return "every role keyword names it, so no market-wide count is available: a neutral title is needed"
     others = ", ".join(by_keyword["other_keywords"])
@@ -424,11 +344,7 @@ def search_words_text(by_keyword: dict) -> str:
     return f"{found['with']} of {found['of']} among postings found by keywords that do not name it ({others})"
 
 
-# --- tidying the rows --------------------------------------------------------
-
-# Words that say where the work is, not what it needs.
 OFFICE_WORDS = frozenset({"hq", "headquarters", "office", "branch", "site", "remote", "hybrid", "onsite"})
-# A demonym is its place word's stem plus at most this many letters ("Malaysia" -> "Malaysian").
 DEMONYM_TAIL = 4
 MIN_STEM = 4
 _ACRONYM_RE = re.compile(r"\(([A-Z]{2,6})s?\)")
@@ -452,9 +368,6 @@ def _spells(words: list[str], acronym: str) -> bool:
 
 
 def acronym_pairs(text: str) -> set[tuple[str, str]]:
-    """`(acronym key, expansion key)` for each place the text writes both: "Accounts Payable (AP)"
-    or "AP (Accounts Payable)". The expansion is the run of words before the brackets whose initials
-    spell the acronym."""
     pairs = set()
     for m in _ACRONYM_RE.finditer(text):
         before = re.findall(r"[\w&'-]+", _CLAUSE_END_RE.split(text[:m.start()])[-1])
@@ -471,9 +384,6 @@ def acronym_pairs(text: str) -> set[tuple[str, str]]:
 
 
 def term_aliases(members: dict[str, list[int]], forms: dict, counted: set[str], texts: list[str]) -> dict[str, str]:
-    """`{short key: long key}`. A term that ends a longer counted term folds into it when most
-    postings that write the short form also write the long one (so a short form that never appears
-    alone is folded too); an acronym folds into its expansion when a posting writes them together."""
     alias: dict[str, str] = {}
     longer = collections.defaultdict(list)
     for key in counted:
@@ -510,8 +420,6 @@ def _singular(key: str) -> str:
 
 
 def title_keys(keywords: list[str]) -> set[str]:
-    """Folded keys of every run of words that ends a role keyword, brackets dropped: the title
-    nouns ("accountant", "executive", "software engineer"), not the modifiers before them."""
     out = set()
     for keyword in keywords:
         words = re.findall(r"[\w.+#]+", re.sub(r"\([^)]*\)", " ", keyword))
@@ -520,7 +428,6 @@ def title_keys(keywords: list[str]) -> set[str]:
 
 
 def place_words(postings: list[dict], country: str) -> set[str]:
-    """Words of the postings' own location fields and of the market's country name."""
     text = " ".join(str(p.get("location") or "") for p in postings) + " " + search_jobs.COUNTRY_NAMES.get(country, "")
     return set(re.findall(r"[a-z]{3,}", text.lower()))
 
@@ -534,14 +441,12 @@ def _is_place(term: str, places: set[str]) -> bool:
 
 
 def _leads_into_of(term: str, texts: list[str]) -> bool:
-    """A fragment such as "full set" or "track record": most of its mentions run on into "of"."""
     rx = re.compile(r"(?<!\w)" + re.escape(term).replace(r"\ ", r"\s+") + r"(?!\w)(\s+of\b)?", re.I)
     found = [m.group(1) is not None for t in texts for m in rx.finditer(t)]
     return bool(found) and sum(found) / len(found) > MOST
 
 
 def is_not_a_skill(term: dict, *, titles: set[str], places: set[str], texts: list[str]) -> bool:
-    """The role's own title, a place, nationality or office word, or the start of a longer phrase."""
     words = set(re.findall(r"[a-z]+", term["term"].lower()))
     return (_singular(term["key"]) in titles or _is_place(term["term"], places) or words <= OFFICE_WORDS
             or _leads_into_of(term["term"], texts))
@@ -549,10 +454,6 @@ def is_not_a_skill(term: dict, *, titles: set[str], places: set[str], texts: lis
 
 def analyse(postings: list[dict], *, meta: dict, earlier: list[dict] | None = None,
             skills: list[ProfileSkill] | None = None) -> tuple[dict, dict]:
-    """`(snapshot, seen)` for `postings` (already deduplicated). `meta` carries role, country, days,
-    date, boards and the sample counts; `earlier` the stored runs of this role and country
-    before today; `skills` the profile skills to look up. `seen` is every term and phrase in two
-    or more postings, for the history."""
     earlier = sorted(earlier or [], key=lambda r: r["date"])
     comparable = [r for r in earlier if r.get("terms_version") == TERMS_VERSION]
     n = len(postings)
@@ -650,17 +551,11 @@ def _is_acronym(word: str) -> bool:
 
 
 def _most_also_write(extra: str, idx: list[int], postings: list[dict]) -> bool:
-    """True when most of the postings `idx` also mention `extra` somewhere."""
     return bool(idx) and sum(_mentions(extra, postings[i]["text"]) for i in idx) / len(idx) > MOST
 
 
 def matching_row(skill: ProfileSkill, own_idx: list[int], terms: list[dict], members: dict[str, list[int]],
                  postings: list[dict], keys: set[str]) -> dict | None:
-    """The table row a profile skill is the long or the short form of, by the table's own folding rules:
-    the same folded key (a row's `also` forms included); a row that ends the skill's words, when most of
-    that row's postings also write the rest of the skill ("Word" under "Microsoft Word"); a skill that
-    ends a row's words, when most of the skill's postings also write the rest of the row; and a row that
-    is the skill's leading acronym ("LHDN" under "LHDN MyInvois portal"). The rarest match wins."""
     words = _words(skill.label)
     lead = re.findall(r"[\w.+#]+", skill.label)[0]
     found = []
@@ -680,9 +575,6 @@ def matching_row(skill: ProfileSkill, own_idx: list[int], terms: list[dict], mem
 
 
 def _look_up_skills(skills, postings, maps, members, forms, printed, alias, terms=(), group=None) -> list[dict]:
-    """Each profile skill's postings, by the one rule that counts a table term, and the terms beside it.
-    A skill that is a short or long form of a table row counts that row's postings too and names it; two
-    skills the table folds into one row are one line."""
     out = []
     taken: set[str] = set()
     for skill in skills:
@@ -691,7 +583,6 @@ def _look_up_skills(skills, postings, maps, members, forms, printed, alias, term
         row = matching_row(skill, own_idx, list(terms), members, postings, own)
         keys = own | ({row["key"]} if row else set())
         idx = sorted({i for k in keys for i in members.get(k, ())})
-        # A core phrase or a term read from `How I work` that no posting words that way is a guess, so it is left out.
         if not idx and (skill.line == "how I work" or (skill.line == "core" and " " in skill.label)):
             continue
         if taken & keys:
@@ -766,10 +657,7 @@ def caveats(snapshot: dict) -> list[str]:
     return lines
 
 
-# --- history -----------------------------------------------------------------
-
 def history_run(snapshot: dict, slug: str, seen: dict) -> dict:
-    """One stored run: its sample size, the term extractor version and every key with two or more postings."""
     return {
         "date": snapshot["generated"], "role": snapshot["role"], "slug": slug,
         "country": snapshot["country"], "location": snapshot["sample"]["location"],
@@ -780,7 +668,6 @@ def history_run(snapshot: dict, slug: str, seen: dict) -> dict:
 
 
 def get_history(path: Path) -> list[dict]:
-    """The stored runs, or [] when the file is missing; an unreadable file is kept aside."""
     if not path.exists():
         return []
     data = loads_or_empty(path.read_text(encoding="utf-8"))
@@ -803,14 +690,11 @@ def save_history(path: Path, runs: list[dict], run: dict) -> None:
     write_text_atomic(path, json.dumps({"version": VERSION, "runs": kept}, indent=1) + "\n")
 
 
-# --- output ------------------------------------------------------------------
-
 def _percent(share: float | None) -> str:
     return "—" if share is None else f"{round(share * 100)}%"
 
 
 def _location_part(s: dict, country: str) -> str:
-    """Where the sample was drawn: the place and the rows it left, or the whole country."""
     nation = search_jobs.COUNTRY_NAMES.get(country, country).title()
     if not s["location"]:
         return f"location: all of {nation}"
@@ -932,12 +816,7 @@ def render_markdown(snapshot: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-# --- role match --------------------------------------------------------------
-
-
 def spread(items: list) -> list:
-    """`items` reordered so that every prefix is spread evenly through the list: both ends first,
-    then the middle of each gap."""
     if len(items) <= 2:
         return list(items)
     order, queue = [0, len(items) - 1], collections.deque([(0, len(items) - 1)])
@@ -952,15 +831,12 @@ def spread(items: list) -> list:
 
 _TITLE_TAIL_RE = re.compile(r"\(|\s[-–—|:]\s")
 _NUMERAL_RE = re.compile(r"(?:i{1,3}|iv|v|\d+)", re.I)
-# Level words that mean seniority anywhere in a title, and ones that do only when they open it.
 _LEVEL_ANYWHERE = frozenset("junior jr senior sr mid intermediate graduate entry level trainee intern "
                             "interns internship".split())
 _LEVEL_LEADING = frozenset({"lead", "staff", "principal"})
 
 
 def _title_head(title: str) -> str:
-    """A title without level words, a trailing numeral and anything after a bracket, a spaced dash or
-    a comma that follows two or more words ("Senior QA Engineer II (Banking)" -> "QA Engineer")."""
     text = _TITLE_TAIL_RE.split(GLUED_NEW_RE.sub("", title or ""), 1)[0]
     head, comma, _ = text.partition(",")
     words = (head if comma and len(head.split()) > 1 else text).split()
@@ -973,9 +849,6 @@ def _title_head(title: str) -> str:
 
 
 def left_out_titles(titles: list[str], limit: int = LEFT_OUT) -> list[dict]:
-    """The most frequent titles among `titles` as `[{"title", "rows"}]`, level words stripped and
-    near-identical titles merged. Titles are untrusted: each is shown as inert text, at most
-    LEFT_OUT_CHARS long."""
     groups: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for title in titles:
         head = re.sub(r"\s+", " ", _quote(_title_head(title)))
@@ -992,15 +865,12 @@ def left_out_titles(titles: list[str], limit: int = LEFT_OUT) -> list[dict]:
 
 
 def _local_first(rows: list[dict]) -> list[dict]:
-    """Each tier read local rows first, then the rest, each spread over the rows' dates."""
     away = [r for r in rows if r.get("local") is False]
     return spread([r for r in rows if r.get("local") is not False]) + spread(away)
 
 
 def rank_rows(rows_by_board: dict[str, list[dict]], criteria: dict, today: str,
               matcher: RoleMatcher) -> tuple[list[dict], dict]:
-    """`(rows to read in order, counts)`: on-role rows, then neighbours, each spread over the dates
-    the boards returned. Off-role rows are counted and never read."""
     pool: list[tuple[tuple, dict]] = []
     kept: dict[str, dict] = {}
     for priority, rows in enumerate(rows_by_board.values()):
@@ -1026,8 +896,6 @@ def rank_rows(rows_by_board: dict[str, list[dict]], criteria: dict, today: str,
     return [r for tier in (ON_ROLE, NEIGHBOUR) for r in _local_first(tiers[tier])], counts
 
 
-# --- gathering ---------------------------------------------------------------
-
 def _read_json(path: Path):
     return loads_or_empty(path.read_text(encoding="utf-8")) if path.exists() else None
 
@@ -1037,7 +905,6 @@ def _write_json(path: Path, data) -> None:
 
 
 class Cache:
-    """`market/cache/`: today's searches, every description read, and boards blocked today."""
 
     def __init__(self, root: Path, today: str, refresh: bool):
         self.root, self.today, self.refresh = root, today, refresh
@@ -1052,7 +919,6 @@ class Cache:
         return None if self.refresh else _read_json(self.root / name)
 
     def search(self, board: str, key: str):
-        """Today's cached search, or None (a miss) when there is none or the file is not a search."""
         data = self._get(f"search-{self.today}-{board}-{key}.json")
         rows = data.get("rows") if isinstance(data, dict) else None
         valid = (isinstance(rows, list) and isinstance(data.get("total_reported"), dict)
@@ -1078,7 +944,6 @@ class Cache:
 
 
 class _Tagged:
-    """A board module whose rows record the role keyword that found them."""
 
     def __init__(self, module):
         self._module = module
@@ -1092,7 +957,6 @@ class _Tagged:
 
 
 def search_boards(boards: dict, criteria: dict, pages: dict, cache: Cache, key: str):
-    """`(rows by board, board stats)`: one cached search per board, `pages[board]` pages deep."""
     rows_by_board: dict[str, list[dict]] = {}
     stats: dict[str, dict] = {}
     for name, module in boards.items():
@@ -1124,8 +988,6 @@ def search_boards(boards: dict, criteria: dict, pages: dict, cache: Cache, key: 
 
 def _collect_pass(boards: dict, criteria: dict, sample: int, cache: Cache, key: str, today: str,
                   matcher: RoleMatcher):
-    """`(rows by board, counts, board stats)`. One page per board first; when the on-role rows fall short
-    of `sample`, each board that filled its last page is searched again up to MAX_PAGES deep."""
     pages = dict.fromkeys(boards, 1)
     rows_by_board, stats = search_boards(boards, criteria, pages, cache, key)
     ordered, counts = rank_rows(rows_by_board, criteria, today, matcher)
@@ -1142,9 +1004,6 @@ def _collect_pass(boards: dict, criteria: dict, sample: int, cache: Cache, key: 
 
 def collect_rows(boards: dict, criteria: dict, sample: int, cache: Cache, key: str, today: str,
                  matcher: RoleMatcher):
-    """`(rows to read, counts, board stats)`. With a location, the boards that filter by place are searched
-    there first; when that leaves fewer on-role rows than `sample`, every board is searched across the
-    country and the local rows are read first. `counts["location"]` says what the place left."""
     location = criteria.get("location") or ""
     placed = {n: m for n, m in boards.items() if n not in search_jobs.SOURCES_WITHOUT_PLACE}
     info = {"asked": location, "applied": bool(location and placed), "listed": None, "on_role": None,
@@ -1179,7 +1038,6 @@ def _finish(ordered: list[dict], counts: dict, stats: dict, info: dict):
 
 
 def _is_refusal(warning: str) -> bool:
-    """True for a board that answered with an error status; HTTP 0 is a dead connection, not a refusal."""
     return bool(re.search(r"HTTP [1-9]\d\d", warning))
 
 
@@ -1189,11 +1047,6 @@ def _short_reason(reason: str) -> str:
 
 
 def read_postings(rows: list[dict], sample: int, stats: dict, cache: Cache, fetch_detail, today: str):
-    """Read up to `sample` descriptions, cache first; return the postings and fetched/cached/failed counts.
-
-    LinkedIn stops for the rest of the run, and for the day, at its first failure; another board
-    stops after MAX_FAILURES failures in a row.
-    """
     postings, counts = [], collections.Counter()
     blocked: set[str] = {b for b, s in stats.items() if cache.blocked(b)}
     streak: collections.Counter = collections.Counter()
@@ -1244,8 +1097,6 @@ def read_postings(rows: list[dict], sample: int, stats: dict, cache: Cache, fetc
     return postings, counts
 
 
-# --- CLI ---------------------------------------------------------------------
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="market_demand.py", description="Count what the live postings for a role ask for.")
@@ -1262,12 +1113,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 _SYMBOL_WORDS = {"+": "plus", "#": "sharp", ".": "dot"}
-# A symbol that is part of a role's name ("C++", "C#", ".NET"); it must not fold two roles into one file name.
 _SYMBOL_WORDS_RE = re.compile(r"\+|#|(?<![\w])\.(?=\w)")
 
 
 def _role_slug(keywords: list[str]) -> str:
-    """The role as a file-name slug; a long list of variants keeps a hash so two lists never share one."""
     slug = slugify(_SYMBOL_WORDS_RE.sub(lambda m: _SYMBOL_WORDS[m.group()], " ".join(keywords))) or "role"
     if len(slug) <= MAX_SLUG:
         return slug

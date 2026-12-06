@@ -27,7 +27,6 @@ def init(ws: Path) -> list[str]:
     return created
 
 def stray_workspace(ws: Path, cwd: Path) -> Path | None:
-    """The nearest `job-hunt/` at or above `cwd` when it is not `ws` — a session started in a vault subfolder."""
     for folder in (cwd, *cwd.parents):
         candidate = folder / "job-hunt"
         if candidate.is_dir():

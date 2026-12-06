@@ -32,14 +32,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import use_utf8_output  # noqa: E402
 
-# Bump when a change alters what the extractor returns for the same posting.
 TERMS_VERSION = 1
 MAX_KEYWORDS = 25
 HINTS_FILE = Path(__file__).resolve().parent.parent / "assets" / "term-hints.txt"
 
 
 def get_hints(path=HINTS_FILE) -> tuple[frozenset, frozenset]:
-    """(names, names that are also everyday words) from the hints file; empty when it cannot be read."""
     try:
         raw = Path(path).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
@@ -51,10 +49,8 @@ def get_hints(path=HINTS_FILE) -> tuple[frozenset, frozenset]:
 
 _HINTS, _EVERYDAY = get_hints()
 
-# --- text helpers --------------------------------------------------------------------------
-
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"',
-                       "‐": "-", "‑": "-", "­": None})  # soft hyphen dropped
+                       "‐": "-", "‑": "-", "­": None})
 MD_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$")
 MD_LINK_RE = re.compile(
     r"!?\[([^\]]*)\]\(\s*<?((?:[^()\s>]|\([^()\s>]*\))*)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -68,7 +64,6 @@ _SEGMENT_SPLIT_RE = re.compile(r"[,;:()\[\]{}|!?·•—–\"]|\s[/&+-]\s|\.(?=\
 
 
 def fold(text: str) -> str:
-    """NFKC (ligatures, no-break spaces) plus straight quotes and plain hyphens."""
     return unicodedata.normalize("NFKC", text or "").translate(_FOLD)
 
 
@@ -84,9 +79,6 @@ def _posting_body(posting_md: str) -> str:
     return _FRONTMATTER_RE.sub("", md, count=1)
 
 
-# --- word lists ----------------------------------------------------------------------------
-
-# Words that end a keyword run: function words plus the generic posting vocabulary.
 _STOP = frozenset("""
 a an the and or nor but of in on at to for with without from by as into onto over under about
 across within via per than then that this these those such is are be been being was were will
@@ -117,9 +109,7 @@ feedback pressure solving technical organisational organizational presentation n
 listening multitasking expert through throughout towards toward along alongside between among around
 against beyond upon while whilst once until because based foundational introductory general
 """.split())
-# Hyphenated soft traits: "detail-oriented", "fast-paced", "results-driven".
 _SOFT_HYPHEN_RE = re.compile(r"-(?:oriented|driven|minded|focused|paced|motivated|solving)$", re.I)
-# Leading verbs trimmed from a run ("operating gRPC services" -> gRPC, services).
 _LEAD_TRIM = frozenset("""
 designing operating building developing maintaining writing leading managing scaling owning
 delivering driving supporting implementing deploying creating shipping manage
@@ -128,7 +118,6 @@ join take seek suggest conduct establish promote translate evaluate analyze anal
 submit inform learn contribute participate coordinate support maintain improve create drive lead
 own ship
 """.split())
-# Generic nouns that are no keyword on their own.
 _ALONE_DROP = _LEAD_TRIM | frozenset("""
 services service systems system tools tool platform platforms domain concepts principles
 practices methodologies methodology frameworks technologies technology tech stack programming
@@ -136,30 +125,24 @@ language languages certification certifications certified applications applicati
 products product software code coding projects project tasks task processes process engineers
 engineer engineering development developer developers
 """.split())
-# Lowercase tails trimmed from a run ("backend engineering" -> backend).
 _SUFFIX_TRIM = frozenset("""
 development engineering domain programming language languages concepts principles practices
 methodologies methodology certification certifications background
 """.split())
-# All-caps tokens that are not skills (currencies, titles, places, filler).
 _CAPS_IGNORE = frozenset("""
 A I RM SGD USD MYR IDR THB VND EUR GBP HR CEO CTO CFO COO VP OT EPF SOCSO CPF ESOP KL PJ SG
 MY US UK EU APAC SEA ETA NA TBC OK CV ASAP FAQ EOE II III IV EA
 """.split())
-# Words that commonly follow a skill name ("Python experience", "Java developer").
 _FOLLOWERS = frozenset("""
 experience experiences knowledge skills skill proficiency familiarity expertise background
 development developer developers engineer engineers programming framework frameworks library
 libraries platform stack
 """.split())
-# One plain word before one of these is a skill ("copywriting skills").
 _SKILL_NOUNS = frozenset("skill skills expertise knowledge".split())
-# Lowercase single words that are skills without a tool name behind them.
 _CONCEPTS = frozenset("""
 backend frontend microservices testing debugging refactoring observability concurrency caching
 monitoring networking security databases automation devops troubleshooting
 """.split())
-# Capitalised words that are no skill: months, days, places, section labels, company and role words.
 _NOT_SKILL = frozenset("""
 january february march april june july august september sept october november december
 monday tuesday wednesday thursday friday saturday sunday
@@ -174,31 +157,26 @@ executive team squad department interview stage recruiter
 hybrid remote onsite on-site full-time part-time contract permanent temporary
 jobstreet linkedin indeed glassdoor mycareersfuture posted career license licence registration reg personnel
 """.split())
-# Role words that can edge a product name ("Meta Ads Manager").
 _ROLE_EDGES = frozenset({"manager"})
-# A capitalised run made only of these is a degree name ("Computer Science"), not a skill.
 _DEGREE_WORDS = frozenset("""
 computer science sciences information technology engineering electrical electronic electronics
 mathematics statistics systems studies management communications automation mechanical informatics
 software physics analysis ict stem
 """.split())
 _LANGUAGE_RUNS = frozenset({"bahasa malaysia", "bahasa melayu", "bahasa indonesia"})
-# "able to <verb phrase>" and its kin name a trait, not a skill.
 _ABLE_WORDS = frozenset("able ability willing willingness ready prepared eager".split())
 _TITLE_SMALL = frozenset("a an the and or of in on at to for with from by as vs after before into over via per"
                          .split())
 _NOT_A_SENTENCE_END = frozenset("e.g i.e etc vs no inc ltd pte sdn bhd mr mrs ms dr st approx".split())
 
-_MIXED_CASE_RE = re.compile(r"[a-z][A-Z]")                        # gRPC, PostgreSQL, iOS
-_ALL_CAPS_RE = re.compile(r"[A-Z][A-Z0-9]*[A-Z0-9](?:/[A-Z0-9]+)*")  # AWS, EC2, CI/CD
-_SYMBOL_RE = re.compile(r"[+#]|^\.[A-Za-z]|[A-Za-z]\.[A-Za-z]")     # C++, C#, .NET, Node.js
-_ABBREV_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]")                # e.g, U.S, J.P
-_LETTER_THEN_DIGIT_RE = re.compile(r"[A-Za-z][\w.+#-]*\d|^\d+[A-Z]{1,3}$")  # S3, x86, Web3, 2FA, 5G
-_PREFIXED_HYPHEN_RE = re.compile(r"[A-Za-z]-[A-Za-z]{3,}")        # e-invoicing, e-filing
+_MIXED_CASE_RE = re.compile(r"[a-z][A-Z]")
+_ALL_CAPS_RE = re.compile(r"[A-Z][A-Z0-9]*[A-Z0-9](?:/[A-Z0-9]+)*")
+_SYMBOL_RE = re.compile(r"[+#]|^\.[A-Za-z]|[A-Za-z]\.[A-Za-z]")
+_ABBREV_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]")
+_LETTER_THEN_DIGIT_RE = re.compile(r"[A-Za-z][\w.+#-]*\d|^\d+[A-Z]{1,3}$")
+_PREFIXED_HYPHEN_RE = re.compile(r"[A-Za-z]-[A-Za-z]{3,}")
 _URLISH_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+", re.I)
 _SENTENCE_ENDS = (".", "!", "?")
-
-# --- block classifier ----------------------------------------------------------------------
 
 _NICE_RE = re.compile(
     r"nice[\s-]*to[\s-]*haves?|good[\s-]*to[\s-]*haves?|great[\s-]*to[\s-]*haves?|bonus|preferred"
@@ -217,19 +195,15 @@ _DUTY_RE = re.compile(
     r"responsibilit|duties|what you(?:'ll| will)? (?:do|be doing)|day[\s-]to[\s-]day|a day in"
     r"|your role|the role|about the (?:role|job|position|opportunity)|job (?:description|scope|summary)"
     r"|role (?:overview|description|summary)|scope of work|key tasks|the job", re.I)
-# A word before the section word that still leaves a heading ("Key skills", "Required skills").
 _HEADING_ADJECTIVES = frozenset("key required essential technical minimum mandatory additional other desired".split())
-# A closing sentence that tells the reader how to apply opens a skip block.
 _APPLY_RE = re.compile(r"(?:to apply|please (?:submit|send|apply|note)|kindly (?:submit|send)"
                        r"|interested (?:candidates|applicants)|only shortlisted|click (?:the|on))\b", re.I)
-# Headings that end a requirements block without naming any kind of text.
 _OPEN_RE = re.compile(r"additional information|other information|general information|more information"
                       r"|overview|summary|^description", re.I)
 _EMOJI_RE = re.compile("[←-⇿⌀-⏿☀-➿⬀-⯿\U0001f000-\U0001faff]")
 
 
 def _section_kind(title: str) -> str | None:
-    """"nice", "must", "skip", "duty", "open", or None when the title is no recognised section."""
     for kind, pattern in (("nice", _NICE_RE), ("must", _MUST_RE), ("skip", _SKIP_RE), ("duty", _DUTY_RE),
                           ("open", _OPEN_RE)):
         if pattern.search(title):
@@ -238,15 +212,12 @@ def _section_kind(title: str) -> str | None:
 
 
 def _is_title_cased(text: str) -> bool:
-    """At least two words of 4+ letters, and 75% or more of those start uppercase."""
     long_words = [w for w in text.split() if sum(c.isalpha() for c in w) >= 4]
     upper = sum(next(c for c in w if c.isalpha()).isupper() for w in long_words)
     return len(long_words) >= 2 and upper >= 0.75 * len(long_words)
 
 
 def _is_heading_shape(title: str) -> bool:
-    """A bare line with no colon reads as a heading: one word, title case (up to 8 words), or at
-    most 4 words with the section word first ("What we offer", "Key skills")."""
     words = title.split()
     if len(words) == 1 or title.isupper() or _is_title_cased(title):
         return True
@@ -256,8 +227,6 @@ def _is_heading_shape(title: str) -> bool:
 
 
 def _lead_kind(title: str, current: str, hard: bool) -> str:
-    """The kind a lead-in line sets: its words decide. An unrecognised short label ("Backend:")
-    keeps the block it sits in; any other unrecognised lead-in starts an open block."""
     kind = _section_kind(title)
     if kind:
         return kind
@@ -267,7 +236,6 @@ def _lead_kind(title: str, current: str, hard: bool) -> str:
 
 
 def _lead_in(line: str, current: str, before_list: bool) -> tuple[str, str] | None:
-    """(kind, rest of the line) when `line` opens a block, else None."""
     m = MD_HEADING_RE.match(line)
     if m:
         return _lead_kind(_strip_md(m.group(1)).strip().rstrip(":"), current, True), ""
@@ -295,7 +263,6 @@ def _lead_in(line: str, current: str, before_list: bool) -> tuple[str, str] | No
 
 
 def _is_title_line(text: str) -> bool:
-    """A short unpunctuated Title Case line with no tool name ("Your Role in Our Mission")."""
     words = [w for w in text.split() if re.search(r"[A-Za-z]", w)]
     return (2 <= len(words) <= 8 and not re.search(r"[.!?;]", text)
             and all(w[0].isupper() or w.lower() in _TITLE_SMALL for w in words)
@@ -308,14 +275,6 @@ def _is_emoji_led(line: str) -> bool:
 
 
 def read_blocks(text: str) -> list[tuple[str, str, str]]:
-    """[(line, kind, mode)] for the content lines of a posting, lead-in lines folded into their kind.
-
-    kind is "must", "nice", "duty", "skip" or "open". A line under a lead-in takes its kind; a
-    line after a lone "-" (the saved Jobstreet format) is a list item, never a lead-in. An emoji-led
-    line in an open block is benefit text, and so is an open paragraph (no bullet) before the first
-    requirement, nice-to-have or responsibility block. mode is "title" for a Title Case heading-like line after
-    a blank line (capitalisation says nothing there), else "sentence".
-    """
     lines = _posting_body(text).split("\n")
     out, kind, after_blank, item_next, first_lead = [], "open", True, False, None
     for i, raw in enumerate(lines):
@@ -328,7 +287,6 @@ def read_blocks(text: str) -> list[tuple[str, str, str]]:
             continue
         following = next((x for x in lines[i + 1:] if x.strip()), "")
         is_bullet, via_marker, item_next = bool(_ANY_BULLET_RE.match(raw)), item_next, False
-        # a stray "-" can sit above a heading: a line after one leads when it ends in a colon or a bullet follows
         is_item = is_bullet or (via_marker and not (
             raw.rstrip().endswith(":") or _ANY_BULLET_RE.match(following)))
         line = raw
@@ -346,25 +304,21 @@ def read_blocks(text: str) -> list[tuple[str, str, str]]:
             continue
         titled = was_blank and not is_item and line is raw and _is_title_line(raw.strip())
         out.append((line, kind, "title" if titled else "sentence", is_bullet))
-    # in a posting with sections, the unlisted text before the first of them is the company's introduction
     return [(ln, "skip" if i < (first_lead or 0) and k == "open" and not b else k, m)
             for i, (ln, k, m, b) in enumerate(out)]
 
-
-# --- the shape of a term -------------------------------------------------------------------
 
 def _is_tech(word: str) -> bool:
     if word in _HINTS or (word.isupper() and word.capitalize() in _HINTS):
         return True
     if (word in _CAPS_IGNORE or not re.search(r"[A-Za-z]", word) or _ABBREV_RE.fullmatch(word)
-            or "@" in word or len(re.findall(r"\d", word)) > 4):   # 5+ digits: licence and phone numbers
+            or "@" in word or len(re.findall(r"\d", word)) > 4):
         return False
     return bool(_MIXED_CASE_RE.search(word) or _ALL_CAPS_RE.fullmatch(word)
                 or _LETTER_THEN_DIGIT_RE.search(word) or _SYMBOL_RE.search(word))
 
 
 def _split_slashes(text: str) -> str:
-    """"Git/GitLab" -> "Git / GitLab"; CI/CD, TCP/IP, 24/7 and and/or stay whole."""
     def spread(m):
         core = m.group().strip(",.;:()[]\"'")
         keep = _ALL_CAPS_RE.fullmatch(core) or core.lower() == "and/or"
@@ -373,14 +327,6 @@ def _split_slashes(text: str) -> str:
 
 
 def _segments(line: str) -> list[tuple[list[str], bool, bool]]:
-    """A line split at punctuation into (cleaned words, starts a sentence, is a label).
-
-    A segment starts a sentence at the start of a bullet or line, and after
-    `.`, `!` or `?` that is no abbreviation. A label is whatever comes before
-    the first colon of a line when that is at most 6 words with no sentence
-    punctuation ("Backend Framework: Laravel", "Code Quality & Testing: ...");
-    what follows a label starts a sentence unless it is a single word.
-    """
     initial = True
     text = _split_slashes(_URLISH_RE.sub(" ", _strip_md(_ANY_BULLET_RE.sub("", line))))
     head = text[:text.find(":")] if text.find(":") > 0 else ""
@@ -404,7 +350,6 @@ def _segments(line: str) -> list[tuple[list[str], bool, bool]]:
 
 
 def _has_second_signal(words: list[str], i: int) -> bool:
-    """A sentence-initial plain-word name (Go, Spring) counts only with company."""
     nxt = words[i + 1] if i + 1 < len(words) else ""
     if len(words) == 1 or nxt.lower() in _FOLLOWERS or nxt[:1].isupper() or nxt[:1].isdigit():
         return True
@@ -412,8 +357,6 @@ def _has_second_signal(words: list[str], i: int) -> bool:
 
 
 def _word_kinds(words: list[str], initial: bool, weak_ok: bool = True) -> list[str]:
-    """Per word: sep (ends a run), block (initial plain-word name, no 2nd signal), strong
-    (vocabulary or shape), weak (capitalised, not first of its sentence) or plain."""
     long_words = [w for w in words if len(w) >= 4 and w.isalpha()]
     title_case = not weak_ok or (len(words) >= 4 and len(long_words) >= 4
                                  and all(w[0].isupper() for w in long_words)
@@ -438,7 +381,6 @@ def _word_kinds(words: list[str], initial: bool, weak_ok: bool = True) -> list[s
 
 
 def _cut_after_able_to(words: list[str], kinds: list[str]) -> list[str]:
-    """Plain words after "able to" / "willing to" end no skill phrase ("able to meet tight deadlines")."""
     armed = False
     for i, w in enumerate(words):
         if armed and w.lower() == "to":
@@ -448,7 +390,6 @@ def _cut_after_able_to(words: list[str], kinds: list[str]) -> list[str]:
 
 
 def _group_terms(group: list[tuple[str, str]]) -> list[str]:
-    """Terms from adjacent strong/weak words; weak words never join two strong ones."""
     words = [w for w, _ in group]
     low = [w.lower() for w in words]
     if all(k == "weak" for _, k in group):
@@ -470,7 +411,6 @@ def _group_terms(group: list[tuple[str, str]]) -> list[str]:
 
 
 def _role_edged_name(group: list[tuple[str, str]]) -> str | None:
-    """A capitalised run of 3+ words that a role word edges ("Meta Ads Manager"), else None."""
     words = [w for w, k in group]
     low = [w.lower() for w in words]
     if (len(words) < 3 or len(words) > 4 or any(k != "weak" for _, k in group)
@@ -482,11 +422,6 @@ def _role_edged_name(group: list[tuple[str, str]]) -> str | None:
 
 
 def _prose_term(run: list[str], follower: str = "", starts_sentence: bool = False) -> str | None:
-    """A requirement-section run of plain words trimmed of generic edges, or None.
-
-    `follower` is the stop word that ended the run: one plain word before "skills" is a skill.
-    A lone capitalised word that starts a longer sentence says nothing by its capital.
-    """
     run = list(run)
     while run and run[0].lower() in _LEAD_TRIM:
         run.pop(0)
@@ -510,16 +445,6 @@ def _prose_term(run: list[str], follower: str = "", starts_sentence: bool = Fals
 
 def _chunks(words: list[str], initial: bool = True,
             weak_ok: bool = True) -> tuple[list[str], list[str], list[str]]:
-    """(technical terms, prose runs, role-edged names) in one segment, in order.
-
-    A technical term is a vocabulary or shape hit (Go, gRPC, C++, S3) or a
-    capitalised word that does not start its sentence (Cursor, Livewire),
-    joined with an adjacent one when at least one of the two is plain
-    capitalised (Claude Code, GitHub Actions; Python Django stays two). A
-    prose run is a stretch of other words between stopwords. A capitalised
-    run that a role word edges ("Meta Ads Manager") is returned apart: it is
-    a name only in a list of other names.
-    """
     tech, prose, edged, group, run = [], [], [], [], []
 
     def close_group():
@@ -557,12 +482,6 @@ def _chunks(words: list[str], initial: bool = True,
 
 
 def _line_terms(line: str, mode: str = "sentence") -> tuple[list[str], list[str]]:
-    """(technical terms, prose runs) in one posting line; a shouted line names no skill.
-
-    `mode` is "title" for a Title Case heading line (capitalisation says
-    nothing there), else "sentence". A role-edged name joins the terms when
-    the line names at least two other terms.
-    """
     if line.strip().isupper() and len(line.split()) >= 3:
         return [], []
     tech, prose, edged = [], [], []
@@ -586,20 +505,7 @@ def _dedupe(items: list[str], seen: set | None = None) -> list[str]:
     return out
 
 
-# --- what the callers read -----------------------------------------------------------------
-
 def candidate_terms(text: str) -> list[str]:
-    """Distinct candidate skill terms from a whole posting, first seen first, in its casing.
-
-    No cap. A term is found by shape or position, never by a tool list: a
-    vocabulary or shape hit (Go, gRPC, C++, S3, EC2), or a capitalised word
-    that does not start its sentence or bullet (Cursor, Livewire). Adjacent
-    words join when one of them is plain capitalised ("Claude Code", "GitHub
-    Actions"). A vocabulary hit that is an everyday word and starts a sentence
-    ("Spring into action") needs a second signal. Months, days, places, degree
-    names, company and role words, and every line of a benefits, office,
-    company or how-to-apply block give nothing.
-    """
     found = []
     for line, kind, mode in read_blocks(text):
         if kind != "skip":
@@ -608,13 +514,6 @@ def candidate_terms(text: str) -> list[str]:
 
 
 def requirement_phrases(text: str) -> list[str]:
-    """Distinct skill phrases from the requirement and nice-to-have lines of one posting.
-
-    Lower-cased, first seen first: plain words of two to four, with lead-in words ("experience
-    in", "knowledge of"), soft traits and generic edges left out ("accounts payable", "month-end
-    closing"). A single word counts when "skills" or "knowledge" follows it ("copywriting skills")
-    or it is a prefixed hyphen word ("e-invoicing"). Found by rule, with no list of skills.
-    """
     found = []
     for line, kind, mode in read_blocks(text):
         if kind in ("must", "nice"):
@@ -631,18 +530,6 @@ def _is_phrase(term: str) -> bool:
 
 
 def extract_keyword_groups(posting_md: str) -> dict:
-    """{"must": [...], "nice": [...]}: a saved posting's keywords for the resume check.
-
-    Technical terms come from every block but benefits, office, company and
-    how-to-apply text (see `candidate_terms`). Those in a requirement block
-    rank first, then those in nice-to-have blocks ("nice"), then those in
-    responsibility and other blocks (must-haves, after the first). Requirement
-    and nice-to-have blocks also add their other items as prose runs trimmed
-    of generic and soft-skill words. Every technical term is kept; the cap of
-    25 keywords in all limits prose runs only, so a posting with more than 25
-    technical terms gets no prose runs. Deduped case-insensitively, in the
-    posting's own spelling.
-    """
     tech = {"must": [], "nice": [], "other": []}
     prose = {"must": [], "nice": []}
     for line, kind, mode in read_blocks(posting_md):

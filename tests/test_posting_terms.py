@@ -1,8 +1,3 @@
-"""Tests for posting_terms.py: the terms and phrases a job posting names, read as blocks.
-
-No network. A lead-in line decides the kind of the lines under it; the tests state that through
-what the extractor returns for a posting, never through its helpers.
-"""
 import json
 import pathlib
 import shutil
@@ -28,20 +23,16 @@ def keywords(posting: str) -> list[str]:
     return groups["must"] + groups["nice"]
 
 
-# --- candidate_terms: names found by shape and position -------------------------------------
-
 @pytest.mark.parametrize("text,found", [
-    # names found by shape and position, no tool list
     ("Use AI coding tools such as Claude Code, Cursor and GitHub Copilot",
      ["AI", "Claude Code", "Cursor", "GitHub Copilot"]),
     ("Experience with Livewire and Microsoft SQL Server (MSSQL).", ["Livewire", "Microsoft SQL Server", "MSSQL"]),
     ("We ship with Zorblax and Quuxify every week", ["Zorblax", "Quuxify"]),
     ("Familiar with Git, Tailwind CSS and Vue 3", ["Git", "Tailwind CSS", "Vue"]),
     ("Git/GitLab, CI/CD, TCP/IP and Java/Go", ["Git", "GitLab", "CI/CD", "TCP/IP", "Java", "Go"]),
-    ("Python Django Flask", ["Python", "Django", "Flask"]),   # two known names never join
+    ("Python Django Flask", ["Python", "Django", "Flask"]),
     ("Build with Laravel 11, Livewire and Tailwind CSS in Kuala Lumpur on Monday.",
      ["Laravel", "Livewire", "Tailwind CSS"]),
-    # an everyday-word name at the start of a sentence is no skill ...
     ("Excel at communicating with clients", []),
     ("Spring into action when production breaks", []),
     ("Go beyond what is asked", []),
@@ -50,22 +41,18 @@ def keywords(posting: str) -> list[str]:
     ("Unity of purpose across the team", []),
     ("Spark curiosity in the team", []),
     ("Rails of process discipline", []),
-    # ... unless a second signal agrees
-    ("Spring Boot and Go", ["Spring Boot", "Go"]),          # a capitalised neighbour agrees
-    ("Go, Rust, Swift", ["Go", "Rust", "Swift"]),           # each alone in its segment
-    ("Python experience required", ["Python"]),             # a skill-noun follows
-    ("Kubernetes in production", ["Kubernetes"]),           # not an everyday word
-    ("Strong Go in production", ["Go"]),                    # mid-sentence
-    # the words before a line's first colon are a label, not names
+    ("Spring Boot and Go", ["Spring Boot", "Go"]),
+    ("Go, Rust, Swift", ["Go", "Rust", "Swift"]),
+    ("Python experience required", ["Python"]),
+    ("Kubernetes in production", ["Kubernetes"]),
+    ("Strong Go in production", ["Go"]),
     ("Collaboration with Functional & Technical Teams: Study the requirements", []),
     ("Code Quality & Testing: Contribute to maintaining code quality", []),
-    ("- Backend Framework: Livewire", ["Livewire"]),         # a lone word after a label is a list item
-    # months, days, places, degrees, boards give nothing
+    ("- Backend Framework: Livewire", ["Livewire"]),
     ("Join us in Kuala Lumpur or Singapore on Monday in March", []),
     ("Diploma or Degree in Computer Science or Information Technology", []),
     ("Reach us through JobStreet or LinkedIn", []),
     ("Good command of English and Bahasa Malaysia", ["English", "Bahasa Malaysia"]),
-    # a capitalised run that a role word edges is a name only in a list of names
     ("Hands-on with Meta Ads Manager, Google Analytics 4, Canva and TikTok", [
         "Google Analytics", "Canva", "TikTok", "Meta Ads Manager"]),
     ("We hired a Regional Sales Manager last year", []),
@@ -82,8 +69,6 @@ def test_candidate_terms_whole_body_in_first_seen_order_without_a_cap():
     assert pt.candidate_terms(posting) == tools
 
 
-# --- blocks: the lead-in line decides the kind of the lines under it ------------------------
-
 @pytest.mark.parametrize("lead,kept", [
     ("Requirements", True), ("**Requirements**", True), ("### Qualifications", True),
     ("Nice to have:", True), ("What you'll do", True), ("Responsibilities:", True),
@@ -97,7 +82,7 @@ def test_the_lead_in_line_decides_whether_the_lines_under_it_name_skills(lead, k
 
 
 @pytest.mark.parametrize("line", [
-    "Information security fundamentals matter here",   # a section word inside a sentence is no lead-in
+    "Information security fundamentals matter here",
     "Package management experience required here",
     "Compensation benchmarking exposure is useful",
     "Duties may vary by project needs",
@@ -120,7 +105,6 @@ def test_a_short_unrecognised_label_keeps_the_block_it_sits_in():
 
 
 def test_benefit_text_gives_no_keyword_in_the_saved_jobstreet_format():
-    """The saved-posting proof: benefits under a long lead-in, each item under its own "-" and led by an emoji."""
     posting = (FIXTURES / "posting-benefits.md").read_text(encoding="utf-8")
     kws = keywords(posting)
     assert {"React.js", "Next.js", ".NET Core", "Node.js", "MySQL", "Docker", "Agile"} <= set(kws)
@@ -155,8 +139,6 @@ def test_a_posting_with_no_sections_is_read_for_every_name_in_it():
     kws = keywords("We build payment rails in Go with PostgreSQL, gRPC and C++ at scale.")
     assert kws[:4] == ["Go", "PostgreSQL", "gRPC", "C++"]
 
-
-# --- extract_keyword_groups -----------------------------------------------------------------
 
 def test_keyword_groups_sample_posting_splits_must_and_nice():
     groups = pt.extract_keyword_groups(SAMPLE_JD.read_text(encoding="utf-8"))
@@ -214,8 +196,6 @@ def test_the_keyword_cap_keeps_every_technical_term_in_both_groups():
     assert groups == {"must": must, "nice": nice}
 
 
-# --- requirement_phrases --------------------------------------------------------------------
-
 @pytest.mark.parametrize("fixture,wanted,unwanted", [
     ("posting-accountant.md",
      ["accounts payable", "bank reconciliation", "month-end closing", "pivot tables", "e-invoicing"],
@@ -259,8 +239,6 @@ def test_requirement_phrases_come_from_requirement_and_nice_lines_only(lead):
     assert pt.requirement_phrases(f"Nice to have\n- Experience in bank reconciliation\n") == ["bank reconciliation"]
 
 
-# --- the hints file -------------------------------------------------------------------------
-
 def test_hints_file_names_the_everyday_word_names_and_says_it_is_a_hint():
     raw = HINTS.read_text(encoding="utf-8")
     assert "Last reviewed: 20" in raw and "never the gate" in raw
@@ -293,8 +271,6 @@ def test_scripts_run_without_the_hints_file_and_still_find_names_by_position(tmp
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert proc.returncode == 0 and "1/2 present — missing: gRPC" in proc.stdout, proc.stderr
 
-
-# --- the command line -----------------------------------------------------------------------
 
 def test_cli_prints_the_kind_each_line_was_read_as_then_terms_and_phrases(capsys):
     assert pt.main([str(FIXTURES / "posting-accountant.md")]) == 0

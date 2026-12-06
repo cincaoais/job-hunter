@@ -1,8 +1,3 @@
-"""Tests for market_demand.py: what a user sees when the demand count runs.
-
-Nothing here touches the network: the boards and the description fetch are
-stubs that count their calls.
-"""
 import json
 import pathlib
 import re
@@ -39,7 +34,6 @@ PROFILE = """# Candidate Profile
 
 
 class Board:
-    """A stand-in for a sources.* module that counts its searches."""
 
     def __init__(self, name, rows, warnings=(), page_rows=None, found_by=None):
         self.NAME, self.LAST_WARNINGS, self.LAST_TOTAL = name, [], None
@@ -60,7 +54,6 @@ class Board:
 
 
 class Detail:
-    """A stand-in for fetch_posting.fetch_board that serves texts by id and counts its calls."""
 
     def __init__(self, texts, refuse=()):
         self.texts, self.calls = texts, []
@@ -109,7 +102,6 @@ def run(capsys, *args, postings=POSTINGS, boards=None, detail=None, today="2026-
 
 
 def table(out):
-    """The demand table as {skill: [cells]}."""
     rows = {}
     for line in out.splitlines():
         cells = [c.strip() for c in line.strip("|").split("|")]
@@ -198,7 +190,6 @@ def test_entry_level_share_is_reported_beside_the_overall_share(ws, capsys):
 
 
 def corpus(day, spec):
-    """Postings from distinct companies, each naming the terms in its spec."""
     return [{"id": f"jobstreet:{day}{i}", "source": "jobstreet", "title": "Software Engineer",
              "company": f"Company {day}{i}", "posted": "2026-11-20", "skills": [],
              "text": "Requirements\n- Experience with " + ", ".join(terms) + ".\n\n"
@@ -207,7 +198,6 @@ def corpus(day, spec):
 
 
 def lines_corpus(day, sentences, title="Accountant", **extra):
-    """One posting per sentence, from distinct companies, the sentence a requirement line."""
     return [{"id": f"jobstreet:{day}{i}", "source": "jobstreet", "title": title,
              "company": f"Company {day}{i}", "posted": "2026-11-20", "skills": [],
              "text": f"Requirements\n- {sentence}\n\n" + " ".join(f"filler{day}x{i}x{j}" for j in range(30)),
@@ -309,7 +299,6 @@ def test_unlabelled_terms_are_the_printed_terms_no_earlier_snapshot_had_with_a_l
 
 
 def skills_printed(out):
-    """The 'Your skills in this sample' lines as {skill: rest of the line}."""
     return dict(line[2:].split(" — ", 1) for line in section(out, "Your skills in this sample").splitlines()
                 if line.startswith("- "))
 
@@ -324,7 +313,6 @@ def test_a_profile_skill_nobody_asks_for_is_printed_with_a_zero_and_a_guess_from
 
 
 def write_skills(ws, **lines):
-    """Replace the three skill lines of the profile; `core`, `tools` and `work` hold the new values."""
     labels = {"core": "Core / hard skills", "tools": "Languages & frameworks / tools",
               "work": "How I work (tools, workflows, practices)"}
     text = PROFILE
@@ -483,7 +471,6 @@ def test_refresh_ignores_the_cache(ws, capsys):
 
 
 def titled(rows):
-    """Postings with the given (title, posted) pairs, one company each, ids 700 up in the order given."""
     return [{"id": f"jobstreet:{700 + i}", "source": "jobstreet", "title": title, "company": f"Firm {i}",
              "posted": posted, "skills": [],
              "text": "Requirements\n- Experience with Docker.\n\n" + " ".join(f"w{i}x{j}" for j in range(30))}
@@ -861,10 +848,7 @@ def test_a_role_written_in_plain_phrases_gets_its_skill_phrases_in_the_same_tabl
     assert table(text)["bank reconciliation"][:2] == ["4 of 4", "100%"]
 
 
-# --- the variants line, the location and the skills block ---------------------
-
 def with_profile(ws, **fields):
-    """Set profile lines by label; the label's line is replaced, or added to section 1."""
     text = (ws / "profile.md").read_text(encoding="utf-8")
     for label, value in fields.items():
         line = f"- **{label}:** {value}"
@@ -907,7 +891,6 @@ def test_a_variant_of_more_than_four_words_is_reported_on_the_sample_line_as_not
 
 
 def placed_postings():
-    """Six on-role postings: four in Petaling Jaya, two in Penang."""
     rows = corpus(1, [["Docker", "Git"]] * 6)
     for i, row in enumerate(rows):
         row["location"] = "Petaling Jaya, Selangor" if i < 4 else "Penang"
@@ -915,7 +898,6 @@ def placed_postings():
 
 
 class PlacedBoard(Board):
-    """A board that, like JobStreet, lists only rows of the place it is asked for."""
 
     def search(self, keywords, location, **kwargs):
         rows = super().search(keywords, location, **kwargs)

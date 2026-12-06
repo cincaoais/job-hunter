@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""Criteria-driven multi-board job search.
-
-Reads search criteria from the workspace `profile.md` (§1–§3), queries the
-board sources in `sources/`, drops stale postings, applies dealbreaker /
-salary knockouts, dedupes against `seen-jobs.json` and prints a
-ranked markdown table (or JSON).
-
-  python3 search_jobs.py --markdown
-  python3 search_jobs.py --keywords "backend engineer" --country MY --days 3
-  python3 search_jobs.py --sources jobstreet,linkedin --pages 2 --json
-
-Flags override the profile. Exit code is 0 even when nothing is found, 2 for
-bad flags or missing keywords; network failures are reported as source
-warnings, never as tracebacks.
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,27 +15,19 @@ from _common import (  # noqa: E402
     title_variants, today as today_iso, use_utf8_output, workspace_dir, write_table,
 )
 
-# Board priority: which board wins when the same posting shows up twice, and
-# the last tie-break when ranking.
 SOURCE_PRIORITY = ("jobstreet", "mcf", "linkedin")
-# Sources that only serve one market; everything else is tried for either.
 SOURCE_COUNTRIES = {"mcf": {"SG"}}
 # Sources whose search takes no place: they list the whole country whatever the location.
 SOURCES_WITHOUT_PLACE = {"mcf"}
-# Sources queried when neither the flags nor the profile name any.
 DEFAULT_SOURCES = ("jobstreet", "mcf", "linkedin")
-# Profile board names ("JobStreet MY") matched by substring.
 BOARD_ALIASES = (
     ("jobstreet", "jobstreet"), ("linkedin", "linkedin"),
     ("mycareersfuture", "mcf"), ("mcf", "mcf"),
 )
 
-# Why a board the profile names has no results; the name is whatever the user wrote.
 NO_SCRIPT_SOURCE = "no script source (use web search or paste the posting)"
-# The knocked-out reason of a row whose title shares no distinctive word with any search keyword.
 OFF_ROLE_REASON = "off-role title"
 
-# The currency a floor with no stated currency is read in: the search market's.
 MARKET_CURRENCY = {"MY": "MYR", "SG": "SGD"}
 COLUMNS = ["#", "Posted", "Source", "Company", "Role", "Location / mode", "Salary", "Link"]
 
@@ -62,13 +39,7 @@ _ANNUAL_RE = re.compile(r"per\s*(?:year|annum)|annually|annual|yearly|/\s*yr|\bp
 _MONTHLY_RE = re.compile(r"per\s*month|monthly|/\s*mo|\bp\.?\s?m\.?\b|a month")
 _CURRENCY_RE = re.compile(r"\b(?:(rm|myr|ringgit)|(s\$|sg\$|sgd))(?![a-z])")
 _WORD_RE = re.compile(r"[a-z0-9+#.]+")
-# A negator, then at most two plain words, right before a dealbreaker hit ("no 6-day work week").
 _NEGATION_RE = re.compile(r"\b(?:no|not|non|without|never)[\s-]+(?:[a-z0-9']+\s+){0,2}$")
-# Pure category nouns: a dealbreaker that ends in one names a field rather
-# than a phrase to find verbatim, so "gambling industry" must still catch
-# "gambling platform". Only one tail is ever dropped, and only these words —
-# "only", "work", "role(s)" and "job(s)" carry meaning ("commission-only
-# roles" must not decay into bare "commission").
 _CATEGORY_TAILS = {
     "industry", "industries", "sector", "sectors", "company", "companies",
     "firm", "firms", "business", "businesses", "space", "field",
@@ -81,14 +52,7 @@ _SENIORITY_RE = re.compile(
     r"\b(" + "|".join(re.escape(w) for w in sorted(_SENIORITY_LEVEL, key=len, reverse=True)) + r")s?\b",
     re.I)
 
-# --- criteria ----------------------------------------------------------------
-
 def _fields(profile_md: str) -> dict[str, str]:
-    """Every `- **Label:** value` line of the profile, keyed by lowercased label.
-
-    A value that is nothing but a template hint ("(e.g. ...)") or "TBD" counts
-    as unset. First occurrence of a label wins.
-    """
     out: dict[str, str] = {}
     for line in (profile_md or "").splitlines():
         m = _FIELD_RE.match(line)
@@ -105,17 +69,14 @@ def _fields(profile_md: str) -> dict[str, str]:
 
 
 def _split(value: str) -> list[str]:
-    """Split a profile list value on commas/semicolons, dropping quotes."""
     parts = (p.strip().strip('"').strip("'").strip() for p in _SPLIT_RE.split(value or ""))
     return [p for p in parts if p]
 
 
-# The markets the boards cover, by country code.
 COUNTRY_NAMES = {"MY": "malaysia", "SG": "singapore"}
 
 
 def _country_of(value: str) -> str:
-    """"Malaysia (KL); remote for Singapore firms" -> "MY" (first one named)."""
     text = (value or "").lower()
     hits = [(text.find(name), code) for code, name in COUNTRY_NAMES.items() if text.find(name) >= 0]
     if hits:
@@ -125,15 +86,6 @@ def _country_of(value: str) -> str:
 
 
 def _salary_floor(value: str) -> int | None:
-    """Monthly floor from a salary expectation line.
-
-    The first number worth >= 1000 wins, so leading noise ("up to 8 months
-    bonus") is skipped. A `k`/`K` suffix multiplies by 1000 ("RM9k" -> 9000,
-    "RM 1.5k" -> 1500). A line that says per year / annual / p.a. / yr — and
-    does not also say per month — is divided by 12 ("RM 120,000 per year" ->
-    10000). When the line states both an annual and a monthly figure, the
-    monthly one wins ("RM 120,000 per year (RM 10,000/month)" -> 10000).
-    """
     text = (value or "").lower()
     annual = bool(_ANNUAL_RE.search(text))
     monthly = bool(_MONTHLY_RE.search(text))
@@ -149,7 +101,6 @@ def _salary_floor(value: str) -> int | None:
 
 
 def _salary_currency(value: str) -> str:
-    """"RM 9,000" -> "MYR", "S$8k" -> "SGD"; "" when the line names no currency."""
     m = _CURRENCY_RE.search((value or "").lower())
     if not m:
         return ""
@@ -157,7 +108,6 @@ def _salary_currency(value: str) -> str:
 
 
 def _boards(value: str) -> list[str]:
-    """Profile board names -> known source names, in priority order."""
     found = []
     for token in _split(value.lower() if value else ""):
         for needle, name in BOARD_ALIASES:
@@ -169,7 +119,6 @@ def _boards(value: str) -> list[str]:
 
 
 def _unsearched(value: str) -> list[str]:
-    """Profile board names that match no known source, as the user wrote them."""
     out: list[str] = []
     for token in _split(value):
         low = token.lower()
@@ -179,8 +128,6 @@ def _unsearched(value: str) -> list[str]:
 
 
 def _location_of(value: str) -> str:
-    """"Kuala Lumpur, Malaysia" -> "Kuala Lumpur" (boards want the city/state)."""
-    # Free text: a note in brackets, after a semicolon or a spaced dash is not the place.
     loc = re.split(r"\(|;|\s[-–—]\s", value or "")[0].strip(" ,")
     for country in COUNTRY_NAMES.values():
         if loc.lower().endswith("," + country) or loc.lower().endswith(", " + country):
@@ -189,7 +136,6 @@ def _location_of(value: str) -> str:
 
 
 def read_criteria(profile_md: str) -> dict:
-    """Search criteria from a profile.md body (§1 location/market, §2, §3)."""
     f = _fields(profile_md)
     floor_line = f.get("search salary floor", "")
     floor = _salary_floor(floor_line)
@@ -211,15 +157,7 @@ def read_criteria(profile_md: str) -> dict:
     }
 
 
-# --- knockouts ---------------------------------------------------------------
-
 def _plural_tolerant(word: str) -> str:
-    """`word` as a pattern that matches its singular and plural form.
-
-    A dealbreaker is written either way ("commission-only roles" against a
-    posting's "commission-only role"), so the last word of a phrase carries an
-    optional "s". Words already ending in "ss" ("business") are left alone.
-    """
     stem = word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
     if stem.endswith("s"):
         return re.escape(stem)
@@ -227,11 +165,6 @@ def _plural_tolerant(word: str) -> str:
 
 
 def _phrase_re(phrase: str) -> re.Pattern | None:
-    """A word-boundary regex for a dealbreaker phrase, or None if it is empty.
-
-    Whitespace and hyphens are interchangeable so "6-day work week" also
-    matches "6 day work week", and the final word matches either number.
-    """
     words = _WORD_RE.findall(phrase.lower())
     if not words:
         return None
@@ -240,13 +173,6 @@ def _phrase_re(phrase: str) -> re.Pattern | None:
 
 
 def _dealbreaker_res(phrase: str) -> list[re.Pattern]:
-    """Patterns that count as a hit for one dealbreaker entry.
-
-    The phrase itself, plus — at most once — the phrase without a trailing
-    category noun, so "gambling industry" also catches "our online gambling
-    platform" while "commission-only roles" stays a whole phrase and leaves a
-    posting offering "base salary plus commission" alone.
-    """
     words = _WORD_RE.findall(phrase.lower())
     variants = [words]
     if len(words) > 1 and words[-1] in _CATEGORY_TAILS:
@@ -260,23 +186,16 @@ def _dealbreaker_res(phrase: str) -> list[re.Pattern]:
 
 
 def _is_hit(pattern: re.Pattern, haystack: str) -> bool:
-    """True when `pattern` matches somewhere that is not negated ("no 6-day work week")."""
     return any(not _NEGATION_RE.search(haystack[max(0, m.start() - 40):m.start()])
                for m in pattern.finditer(haystack))
 
 
 def _floor_currency(criteria: dict) -> str:
-    """The floor's currency: stated in the profile, else the search market's ("" if neither)."""
     stated = str(criteria.get("salary_currency") or "").upper()
     return stated or MARKET_CURRENCY.get(str(criteria.get("country") or "").upper(), "")
 
 
 def _is_floor_comparable(job: dict, criteria: dict) -> bool:
-    """True when the posting's pay is in the floor's currency.
-
-    A posting without a currency counts when its market uses the floor's
-    currency. A floor with no currency at all is compared with everything.
-    """
     floor_currency = _floor_currency(criteria)
     if not floor_currency:
         return True
@@ -291,11 +210,6 @@ def _stem(word: str) -> str:
 
 
 def _seniority_words(text: str, role: str | None = None) -> list[tuple[int, str]]:
-    """(level, word) for every seniority word in `text`.
-
-    With `role` given, an ambiguous word (lead, staff, head, principal, mid)
-    only counts when it stands directly beside a word of `role`.
-    """
     text = text or ""
     stems = {_stem(w) for w in re.findall(r"\w+", role or "")}
     out = []
@@ -311,13 +225,6 @@ def _seniority_words(text: str, role: str | None = None) -> list[tuple[int, str]
 
 
 def _seniority_knockout(title: str, target: str, role: str = "") -> str | None:
-    """`seniority: <word>` when the title's nearest level is too far from the target's.
-
-    A target naming several levels ("mid moving to senior") spans them; a blank
-    or unrecognised target, or a title with no level word, never knocks out. A
-    level word in `role` (the user's own keywords or desired roles) is part of
-    the role they search for, so it is not a level signal ("product manager").
-    """
     wanted = [level for level, _ in _seniority_words(target)]
     named = {word for _, word in _seniority_words(role)}
     found = [(level, word) for level, word in _seniority_words(title, role) if word not in named]
@@ -329,12 +236,6 @@ def _seniority_knockout(title: str, target: str, role: str = "") -> str | None:
 
 
 def knockout(job: dict, criteria: dict) -> str | None:
-    """Why this posting is out, or None to keep it.
-
-    Dealbreakers are matched against title + company + teaser (a negated hit
-    such as "no 6-day work week" does not count), seniority against the title.
-    The salary floor only applies to pay in its own currency.
-    """
     haystack = " ".join(str(job.get(k) or "") for k in ("title", "company", "teaser")).lower()
     for phrase in criteria.get("dealbreakers") or []:
         if any(_is_hit(p, haystack) for p in _dealbreaker_res(str(phrase))):
@@ -353,8 +254,6 @@ def knockout(job: dict, criteria: dict) -> str | None:
     return None
 
 
-# --- ranking and dedupe ------------------------------------------------------
-
 def _priority(job: dict) -> int:
     source = str(job.get("source") or "")
     return SOURCE_PRIORITY.index(source) if source in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
@@ -371,7 +270,6 @@ def _posted_date(job: dict) -> datetime.date | None:
 
 
 def _freshness_key(job: dict) -> tuple:
-    """Newest first; postings with no usable date sort last."""
     d = _posted_date(job)
     if d is None:
         return (1, 0, 0, 0)
@@ -379,7 +277,6 @@ def _freshness_key(job: dict) -> tuple:
 
 
 def rank(jobs: list[dict]) -> list[dict]:
-    """Freshness desc, then salary_max desc (unknown last), then board priority."""
     out = sorted(jobs, key=_priority)
     out.sort(key=lambda j: (j.get("salary_max") is None, -(j.get("salary_max") or 0)))
     out.sort(key=_freshness_key)
@@ -387,7 +284,6 @@ def rank(jobs: list[dict]) -> list[dict]:
 
 
 def _pair_key(job: dict) -> str:
-    """Company+title+city, or "" when there is no company: unnamed advertisers stay distinct."""
     company = str(job.get("company") or "").strip()
     if not company:
         return ""
@@ -397,13 +293,6 @@ def _pair_key(job: dict) -> str:
 
 def dedupe(jobs: list[dict], seen: dict, *, today: str | None = None,
            keep_seen: bool = False) -> tuple[list[dict], dict]:
-    """Collapse duplicates and drop postings seen on an earlier run.
-
-    Duplicate ids and same-company-same-title-same-city triples across boards
-    collapse to one row (the highest-priority board wins). Returns the kept rows plus a
-    copy of `seen` with `seen[id] = first_seen_date` for every row that was
-    not already in it; the caller's dict is left alone.
-    """
     stamp = today or today_iso()
     updated = dict(seen or {})
     ids: set[str] = set()
@@ -427,8 +316,6 @@ def dedupe(jobs: list[dict], seen: dict, *, today: str | None = None,
     return out, updated
 
 
-# --- gathering ---------------------------------------------------------------
-
 def _source_skip(name: str, country: str) -> str:
     markets = SOURCE_COUNTRIES.get(name)
     if markets and country not in markets:
@@ -437,13 +324,6 @@ def _source_skip(name: str, country: str) -> str:
 
 
 def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
-    """Query every source for every keyword; collect jobs plus per-source stats.
-
-    A source that warns (HTTP error, rate limit) is not queried again for the
-    remaining keywords, and one that raises is reported instead of crashing
-    the run. `stats[name]["totals"]` maps each keyword to the match count the
-    board reported for it (absent when the board did not report one).
-    """
     country = str(criteria.get("country") or "").upper()
     keywords = [k for k in (criteria.get("keywords") or []) if str(k).strip()] or [""]
     # A board filters on the bare number, so a floor in another currency stays local.
@@ -470,7 +350,7 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
                            if "unsupported country" in str(exc) else "search failed (ValueError)")
                 stat["warnings"].append(f"{name}: {problem}")
                 break
-            except Exception as exc:  # a source must never take the run down
+            except Exception as exc:
                 stat["warnings"].append(f"{name}: search failed ({exc.__class__.__name__})")
                 break
             warnings = list(getattr(module, "LAST_WARNINGS", []) or [])
@@ -500,7 +380,6 @@ def _gather(criteria: dict, sources: dict) -> tuple[list[dict], dict]:
 
 
 def _is_fresh(job: dict, days, today: str) -> bool:
-    """Within the freshness window; an undated posting counts as fresh."""
     if not days:
         return True
     posted = _posted_date(job)
@@ -513,7 +392,6 @@ def _is_fresh(job: dict, days, today: str) -> bool:
     return posted >= cutoff
 
 
-# Public names for market_demand.py.
 gather = _gather
 is_fresh = _is_fresh
 posted_date = _posted_date
@@ -522,11 +400,6 @@ location_of = _location_of
 
 def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
         all_: bool = False) -> dict:
-    """Search every source and split the results into new / out.
-
-    Pure apart from the injected source modules: `sources` maps a name to
-    anything with the `search()` signature, so tests use stubs.
-    """
     stamp = today or today_iso()
     raw, stats = _gather(criteria, sources)
     for name in criteria.get("unsearched") or []:
@@ -548,9 +421,6 @@ def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
 
     known = set(seen or {})
     kept_ids = {str(j.get("id") or "") for j in kept}
-    # Only the rows that survived the knockouts are deduped, so a knocked-out
-    # posting is never written to `seen` and is re-evaluated on the next run
-    # once the profile's dealbreakers or salary floor change.
     survivors, updated = dedupe(kept, seen or {}, today=stamp, keep_seen=all_)
     is_neighbour = [matcher.tier(str(j.get("title") or "")) == NEIGHBOUR for j in rank(survivors)]
     new = sorted(rank(survivors), key=lambda j: matcher.tier(str(j.get("title") or "")) == NEIGHBOUR)
@@ -565,7 +435,6 @@ def run(criteria: dict, *, sources: dict, seen: dict, today: str | None = None,
 
 
 def _drop_repeats(knocked: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-    """The knocked-out rows once each: a posting several keywords or boards found is listed once."""
     ids: set[str] = set()
     pairs: set[str] = set()
     out = []
@@ -578,8 +447,6 @@ def _drop_repeats(knocked: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
         out.append((job, reason))
     return out
 
-
-# --- output ------------------------------------------------------------------
 
 def _salary_cell(job: dict) -> str:
     label = str(job.get("salary_label") or "").strip()
@@ -618,7 +485,6 @@ def _table(jobs: list[dict]) -> str:
 
 
 def _sources_line(sources: dict | None) -> str:
-    """"Sources: jobstreet 42 · mcf skipped: SG only · Glassdoor not searched: …"."""
     parts = []
     for name in sorted(sources or {}, key=lambda n: (_priority({"source": n}), n)):
         stat = (sources or {}).get(name) or {}
@@ -638,7 +504,6 @@ def _sources_line(sources: dict | None) -> str:
 
 
 def _title_match_line(shown: int, total: int, neighbours: int, limit: int | None) -> str:
-    """Which table rows match the keywords whole, and what a --limit cut."""
     parts = []
     first_neighbour = total - neighbours + 1
     if neighbours and first_neighbour <= shown:
@@ -652,7 +517,6 @@ def _title_match_line(shown: int, total: int, neighbours: int, limit: int | None
 
 def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
                     seen_before: int = 0, neighbours: int = 0, limit: int | None = None) -> str:
-    """The shortlist: headline, ranked table, knockouts, sources. `limit` caps the table rows."""
     knocked = list(knocked or [])
     count = len(jobs)
     noun = "posting" if count == 1 else "postings"
@@ -675,23 +539,19 @@ def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
     return "\n".join(out) + "\n"
 
 
-# --- CLI ---------------------------------------------------------------------
-
 def default_sources(country: str) -> list[str]:
-    """The default board list for a market."""
     c = (country or "").upper()
     return [n for n in DEFAULT_SOURCES if not _source_skip(n, c)]
 
 
 def get_sources(names) -> dict:
-    """Import the named source modules; unknown or broken imports are skipped."""
     mods = {}
     for name in names:
         if name not in SOURCE_PRIORITY:
             continue
         try:
             mods[name] = __import__(f"sources.{name}", fromlist=[name])
-        except Exception as exc:  # a broken module must not stop the search
+        except Exception as exc:
             print(f"warning: source {name} failed to import ({exc.__class__.__name__})",
                   file=sys.stderr)
     return mods
@@ -729,7 +589,7 @@ def _criteria_from(args, profile_md: str) -> dict:
         criteria["country"] = args.country.upper()
     if args.salary_min is not None:
         criteria["salary_min"] = args.salary_min
-        criteria["salary_currency"] = ""  # a bare number: the market's currency
+        criteria["salary_currency"] = ""
     criteria["days"] = args.days
     criteria["pages"] = max(1, args.pages or 1)
     return criteria
@@ -781,7 +641,6 @@ def main(argv=None) -> int:
 
     updated = result["seen"]
     if limit and len(result["new"]) > limit:
-        # A row the cap hid is still new: only the rows shown are marked seen.
         updated = dict(seen)
         for job in result["new"][:limit]:
             if job.get("id"):

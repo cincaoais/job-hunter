@@ -59,11 +59,9 @@ def pdf_skipped() -> str:
             "(or open the .html and print to PDF)")
 
 
-# --- markdown -> dict -----------------------------------------------------------
-
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _BULLET_RE = re.compile(r"^\s*[-*+•]\s+(.*)$")
-_LABEL_RE = re.compile(r"^\*\*([^*]+?)(?::\*\*|\*\*:)\s*(.*)$")      # **Label:** text / **Label**: text
+_LABEL_RE = re.compile(r"^\*\*([^*]+?)(?::\*\*|\*\*:)\s*(.*)$")
 _RULE_RE = re.compile(r"^(?:[-*_]\s*){3,}$")
 _SUMMARY_RE = re.compile(r"summary|profile|about|objective", re.I)
 _PROOF_RE = re.compile(r"proof", re.I)
@@ -74,7 +72,6 @@ _DATEISH_RE = re.compile(r"\b(?:19|20)\d{2}\b|\b(?:present|current|now)\b", re.I
 _DATE_PART = r"(?:(?:\d{1,2}/)?\d{4}|[A-Za-z]{3,9}\.?\s+\d{4})"
 _DATE_ONLY_RE = re.compile(
     rf"{_DATE_PART}(?:\s*[–—-]\s*(?:{_DATE_PART}|present|current|now))?", re.I)
-# dates closing a heading or org line: `, 2025`, ` - 03/2025 - 08/2025`, ` (Mar 2025 – Aug 2025)`
 _TRAILING_DATES_RE = re.compile(
     rf"(?:\s*,\s*|\s+[|·–—-]\s+)(?P<d>{_DATE_ONLY_RE.pattern})\s*$"
     rf"|\s*\(\s*(?P<p>{_DATE_ONLY_RE.pattern})\s*\)\s*$", re.I)
@@ -87,7 +84,6 @@ def _create_entry(heading: str = "", meta: str = "") -> dict:
 
 
 def _split_meta(meta: str) -> tuple[str, str]:
-    """`Company, City · 01/2022 – Present` -> (org_loc, dates)."""
     for sep in (" · ", " — ", " | "):
         if sep in meta:
             head, tail = meta.rsplit(sep, 1)
@@ -101,7 +97,6 @@ def _split_meta(meta: str) -> tuple[str, str]:
 
 
 def _split_heading(text: str) -> tuple[str, str]:
-    """`Title — rest` -> (title, rest); other dashes only outside the dates."""
     text = text.strip()
     if " — " in text:
         heading, meta = text.split(" — ", 1)
@@ -124,7 +119,6 @@ def _split_heading(text: str) -> tuple[str, str]:
 
 
 def _split_items(text: str) -> list[str]:
-    """Split on commas and ` · ` that sit outside parentheses."""
     items, depth, buf = [], 0, []
     i = 0
     while i < len(text):
@@ -145,20 +139,18 @@ def _split_items(text: str) -> list[str]:
 
 
 def _is_list(text: str) -> bool:
-    """Short comma-separated items (a skill list), not a sentence of proof."""
     items = _split_items(text)
     return bool(items) and all(len(_plain(it).split()) <= 5 for it in items)
 
 
 def _skill_groups(line: str) -> list[dict] | None:
-    """`**Languages:** Go, Python · **Cloud:** AWS` -> groups; None when it is prose."""
     parts = re.split(r"\s+·\s+(?=\*\*)", line.strip())
     groups = []
     for part in parts:
         m = _LABEL_RE.match(part)
         label, rest = (m.group(1).strip(), m.group(2)) if m else ("", part)
         if not _is_list(rest):
-            if m and len(parts) == 1:       # a labelled sentence stays a group, so it keeps its place
+            if m and len(parts) == 1:
                 return [{"label": label, "items": [_plain(rest.strip())]}]
             return None
         groups.append({"label": label, "items": [_plain(it) for it in _split_items(rest)]})
@@ -176,16 +168,12 @@ def _section_kind(title: str) -> str:
 
 
 def parse_resume(md: str) -> dict:
-    """Parse builder-template markdown into name/headline/contact/sections.
-
-    Raises ValueError when there is no `# Name` line.
-    """
     name = None
     header: list[str] = []
     sections: list[dict] = []
     section = entry = None
-    last: tuple[list, int] | None = None   # the string a continuation line extends
-    after_bullet = False                    # `last` is a bullet: an unindented hard wrap extends it
+    last: tuple[list, int] | None = None
+    after_bullet = False
     blank = False
 
     def target_entry() -> dict:
@@ -252,7 +240,7 @@ def parse_resume(md: str) -> dict:
                 last = (bullets, len(bullets) - 1)
             after_bullet = last is not None
         elif continues or (last is not None and (raw[:2] == "  " or raw[:1] == "\t")):
-            seq, idx = last                  # wrapped continuation of the previous bullet/line
+            seq, idx = last
             seq[idx] = f"{seq[idx]} {stripped}"
         elif kind == "skills" and (groups := _skill_groups(stripped)):
             target_entry()["groups"].extend(groups)
@@ -270,9 +258,7 @@ def parse_resume(md: str) -> dict:
     return {"name": name, "headline": headline, "contact": items, "sections": sections}
 
 
-# --- inline markdown and contact items -------------------------------------------
-
-_LINK_URL = r"(?:[^()\s]|\([^()\s]*\))+"     # balanced parentheses stay inside the URL
+_LINK_URL = r"(?:[^()\s]|\([^()\s]*\))+"
 _INLINE_RE = re.compile(
     r"\*\*(?P<b>.+?)\*\*"
     r"|(?<![\w*])\*(?P<i>[^*\s](?:[^*]*[^*\s])?)\*(?![\w*])"
@@ -283,7 +269,6 @@ _INLINE_RE = re.compile(
 
 
 def _segments(text: str) -> list[tuple[str, str, str]]:
-    """Split inline markdown into (kind, text, url) with kind bold/italic/link/text."""
     out, pos = [], 0
     for m in _INLINE_RE.finditer(text):
         if m.start() > pos:
@@ -310,7 +295,6 @@ def _link_plain(label: str, url: str) -> str:
 
 
 def _plain(text: str, urls: bool = True) -> str:
-    """Inline markdown stripped to the words an ATS should read; `urls=False` keeps link labels only."""
     return "".join(_link_plain(t, u) if k == "link" and urls else t for k, t, u in _segments(text or ""))
 
 
@@ -343,7 +327,6 @@ def _full_url(item: str) -> str:
 
 
 def _split_trailing_date(line: str) -> tuple[str, str]:
-    """`Degree — School — 2021` -> ("Degree — School", "2021"); ("line", "") otherwise."""
     for sep in (" — ", " · ", " | "):
         if sep in line:
             head, tail = line.rsplit(sep, 1)
@@ -351,8 +334,6 @@ def _split_trailing_date(line: str) -> tuple[str, str]:
                 return head.strip(), tail.strip()
     return line, ""
 
-
-# --- dates ------------------------------------------------------------------------
 
 _MONTHS = {m: i for i, m in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
@@ -374,10 +355,6 @@ def _iso(part: str) -> str | None:
 
 
 def split_dates(text: str) -> tuple[str | None, str | None]:
-    """`MM/YYYY – MM/YYYY|Present` -> (start, end) as JSON Resume `YYYY-MM`/`YYYY`.
-
-    `end` is None for a current role (Present/Current/Now) or a single date.
-    """
     t = (text or "").strip()
     parts = re.split(r"\s*[–—]\s*|\s+-\s+|\s+to\s+", t, maxsplit=1)
     if len(parts) == 1 and (m := re.fullmatch(r"(\d{4})-(\d{4}|present|current|now)", t, re.I)):
@@ -387,21 +364,18 @@ def split_dates(text: str) -> tuple[str | None, str | None]:
     return start, end
 
 
-# --- .docx (stdlib zip + XML) --------------------------------------------------------
-
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _DOC_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1134      # A4 in twips, 20 mm margins
-TEXT_W = PAGE_W - 2 * MARGIN                      # 9638: the right tab stop for dates
+PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1134
+TEXT_W = PAGE_W - 2 * MARGIN
 _ACCENT_HEX = "1F3864"
 _XML_BAD_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def _x(text: str) -> str:
-    """XML-escape & < > " ' and drop characters XML 1.0 cannot hold."""
     return html.escape(_XML_BAD_RE.sub("", text.replace("\t", " ")), quote=True)
 
 
@@ -414,7 +388,6 @@ def _run(text: str, bold: bool | None = None, italic: bool = False) -> str:
 
 
 def _link_run(run: str, url: str, links: dict[str, str]) -> str:
-    """Wrap `run` in a clickable w:hyperlink; `links` collects href -> relationship id."""
     if not (href := _safe_href(url)):
         return run
     return f'<w:hyperlink r:id="{links.setdefault(href, f"lnk{len(links) + 1}")}">{run}</w:hyperlink>'
@@ -557,7 +530,6 @@ def _rels(rels: list[tuple[str, str]], links: dict[str, str] | None = None) -> s
 
 
 def docx_bytes(resume: dict) -> bytes:
-    """The ATS master as .docx bytes: single column, styles, real bullets, right-tab dates."""
     name = _x(_plain(resume["name"]))
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     overrides = "".join(f'<Override PartName="/{p}" ContentType="{ct}"/>' for p, ct in _PARTS_CT.items())
@@ -604,8 +576,6 @@ def docx_bytes(resume: dict) -> bytes:
     return buf.getvalue()
 
 
-# --- HTML -------------------------------------------------------------------------------
-
 def _esc(text: str) -> str:
     return html.escape(text or "", quote=True)
 
@@ -624,9 +594,6 @@ _HYPHENATED_RE = re.compile(r"(?<![\w\-./@:#%?=&+~])[A-Za-z0-9]+(?:-[A-Za-z0-9]+
 
 
 def _text_html(text: str) -> str:
-    """Escape body text and keep short hyphenated words ("e-invoicing") from breaking at the hyphen.
-    CSS alone cannot stop a break at a hard hyphen, so such words get a nowrap span.
-    Only call this for text outside links; addresses must stay free to wrap."""
     return _HYPHENATED_RE.sub(lambda m: f'<span class="nb">{m.group(0)}</span>' if len(m.group(0)) <= 30 else m.group(0),
                               _esc(text))
 
@@ -730,12 +697,10 @@ def _photo_html(photo, name: str) -> str:
 
 
 def is_sidebar_section(title: str) -> bool:
-    """Skills, certifications and languages go to a sidebar template's side column."""
     return bool(_SIDEBAR_RE.search(title)) and not _MAIN_ONLY_RE.search(title)
 
 
 def html_str(resume: dict, template_name: str, photo=None) -> str:
-    """Fill assets/templates/<template_name>.html; `photo` is an image path or None."""
     if template_name not in TEMPLATES:
         raise ValueError(f"unknown template {template_name!r} (choose: {', '.join(TEMPLATES)})")
     template = (TEMPLATE_DIR / f"{template_name}.html").read_text(encoding="utf-8")
@@ -752,14 +717,11 @@ def html_str(resume: dict, template_name: str, photo=None) -> str:
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
 
 
-# --- PDF ---------------------------------------------------------------------------------
-
 def _count_pages(pdf: Path) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
 
 
 def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
-    """Print `out`; past one page, retry at smaller scales and keep the first that drops a page."""
     try:
         page = browser.new_page()
         page.goto(page_url, wait_until="load")
@@ -770,7 +732,7 @@ def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
 
         fit.update(pages=print_at(1.0), scale=1.0)
         if fit["pages"] > 1:
-            for scale in (0.97, 0.94, 0.92, 0.9):   # 0.9 keeps the 10pt body at 9pt
+            for scale in (0.97, 0.94, 0.92, 0.9):
                 if (pages := print_at(scale)) < fit["pages"]:
                     fit.update(pages=pages, scale=scale)
                     return
@@ -780,19 +742,12 @@ def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
 
 
 def _failure_reason(exc: Exception) -> str:
-    lines = re.sub(r"\s+at\s+\S*[/\\]\S*", "", str(exc)).strip().splitlines()   # drop the long path
+    lines = re.sub(r"\s+at\s+\S*[/\\]\S*", "", str(exc)).strip().splitlines()
     return f"{exc.__class__.__name__}: {lines[0][:100]}" if lines else exc.__class__.__name__
 
 
 def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
                fit: dict | None = None) -> str | None:
-    """Render with playwright's Chromium, else cloakbrowser; the backend used, or None.
-
-    The page loads from a transient file next to `out` (cloakbrowser's
-    Chromium hangs on `set_content`), removed again afterwards. A backend
-    that imports but fails is recorded in `failures` as "name (ErrorClass: reason)";
-    `fit` receives the page count and the print scale of the PDF written.
-    """
     failures = [] if failures is None else failures
     fit = {} if fit is None else fit
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".html", prefix=f".{out.stem}-",
@@ -823,8 +778,6 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
     finally:
         Path(tmp.name).unlink(missing_ok=True)
 
-
-# --- JSON Resume --------------------------------------------------------------------------
 
 _EXPERIENCE_RE = re.compile(r"experience|employment|work history|career history|internship", re.I)
 _VOLUNTEER_RE = re.compile(r"volunteer", re.I)
@@ -908,7 +861,6 @@ def _award(title: str, awarder: str, dates: str) -> dict:
 
 
 def _contribution(text: str) -> dict:
-    """`[name](url) — what it was` -> a JSON Resume project."""
     head, _, rest = text.partition(" — ")
     item = {"name": _plain(head, urls=False)}
     if href := _safe_href(_first_url(head)):
@@ -919,10 +871,6 @@ def _contribution(text: str) -> dict:
 
 
 def json_resume(resume: dict, notes: list[str] | None = None) -> dict:
-    """JSON Resume v1: basics, work, education, skills (+ the other sections JSON Resume can hold).
-
-    A section it has no field for is left out and named in `notes`.
-    """
     notes = [] if notes is None else notes
     basics: dict = {"name": _plain(resume["name"]), "label": _plain(resume["headline"])}
     profiles, location = [], None
@@ -1015,8 +963,6 @@ def json_resume(resume: dict, notes: list[str] | None = None) -> dict:
     out.update({k: v for k, v in extra.items() if v})
     return out
 
-
-# --- CLI ------------------------------------------------------------------------------------
 
 def _fail(msg: str) -> int:
     print(f"build_resume.py: {msg}", file=sys.stderr)

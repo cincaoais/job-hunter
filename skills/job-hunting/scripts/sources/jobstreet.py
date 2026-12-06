@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""JobStreet (SEEK) Malaysia + Singapore.
-
-Search uses the public jobsearch v5 JSON API; detail uses the `jobDetails`
-GraphQL operation. Parsers are pure so they can be tested on recorded
-fixtures; only `search`/`detail` touch the network, through an injectable
-`fetch(url, headers, method, payload) -> (status, bytes)`.
-"""
 from __future__ import annotations
 
 import sys
@@ -23,7 +16,6 @@ from _common import (  # noqa: E402
 
 NAME = "jobstreet"
 LAST_WARNINGS: list[str] = []
-# The match count the board reported for the last search(), from its first page; None when absent.
 LAST_TOTAL: int | None = None
 
 HOSTS = {"MY": "my.jobstreet.com", "SG": "sg.jobstreet.com"}
@@ -50,15 +42,10 @@ _MODES = {"hybrid": "Hybrid", "remote": "Remote", "on-site": "Onsite", "on site"
 
 
 def parse_salary(label: str) -> tuple[int | None, int | None]:
-    """"RM 15,000 - RM 20,000 per month" -> (15000, 20000); no digits -> (None, None).
-
-    The label may state any period ("RM 120,000 per year", "50 per hour");
-    the returned pair is always monthly."""
     return to_monthly(*first_two_ints(label), label)
 
 
 def parse_total(raw: bytes | str) -> int | None:
-    """The number of postings the whole query matches (`totalCount`), not just this page."""
     total = dict_at(loads_or_empty(raw)).get("totalCount")
     return total if isinstance(total, int) and not isinstance(total, bool) else None
 
@@ -113,7 +100,6 @@ def parse_search(raw: bytes | str, *, country: str) -> list[dict]:
 
 def search(keywords: str, location: str, *, country: str, days: int | None = None,
            salary_min: int | None = None, pages: int = 1, fetch=None) -> list[dict]:
-    """Search JobStreet; never raises on HTTP failure (see LAST_WARNINGS)."""
     global LAST_TOTAL
     LAST_WARNINGS.clear()
     LAST_TOTAL = None
@@ -168,7 +154,6 @@ def parse_detail(raw: bytes | str, *, country: str) -> dict:
 
 
 def detail(job_id: str, *, country: str, fetch=None) -> dict | None:
-    """Fetch one job's full description; None when the request or job is missing."""
     LAST_WARNINGS.clear()
     country = _country(country)
     fetch = fetch or default_fetch

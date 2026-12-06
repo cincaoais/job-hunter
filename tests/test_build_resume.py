@@ -1,11 +1,3 @@
-"""Tests for build_resume.py: markdown in, .docx / .html / .json / .pdf out, and the CLI.
-
-Two tiers. The default run is fast and needs no browser: it asserts the built
-.docx text, JSON, HTML and CLI output. Tests marked `browser` print a real PDF
-with Chromium and assert what a reader of that PDF gets; run them with
-`pytest -m browser` (needs `pypdf` and a Chromium for playwright). A machine
-without them skips the tier unless JH_REQUIRE_BROWSER is set, as it is in CI.
-"""
 import io
 import json
 import os
@@ -55,8 +47,6 @@ def _docx_lines(md):
 def _json(md):
     return br.json_resume(br.parse_resume(md))
 
-
-# --- what the .docx says ----------------------------------------------------------
 
 SAMPLE_DOCX_TEXT = """Arif Rahman
 Backend Engineer
@@ -182,7 +172,6 @@ def _parts(data):
 
 
 class _Links(HTMLParser):
-    """(href, label) of every <a>, so a link is checked as a reader sees it."""
 
     def __init__(self, html):
         super().__init__()
@@ -239,18 +228,15 @@ def test_docx_links_are_clickable_and_the_text_stays_plain():
         "- see write-up (https://x.io/d_(v2).md) and https://x.io/demo"]
 
 
-# --- what the .html says ----------------------------------------------------------
-
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_html_each_template(resume, template):
     out = br.html_str(resume, template)
     assert out.lstrip().lower().startswith("<!doctype html>")
     assert _fixture_bullets(SAMPLE)[0] in out
     assert "{{" not in out and "}}" not in out
-    assert "<img" not in out                      # no photo unless asked
-    assert "Cloud &amp; data" in out              # text is escaped
+    assert "<img" not in out
+    assert "Cloud &amp; data" in out
     assert not re.search(r"<link[^>]+stylesheet|<script\b|@import|fonts\.googleapis", out)
-    # the name leads the reading order, ahead of the contact block
     assert out.index("<h1>Arif Rahman</h1>") < out.index("arif.rahman@example.com")
 
 
@@ -262,7 +248,7 @@ def test_html_keeps_a_short_hyphenated_word_whole_but_lets_an_address_wrap():
         assert re.search(r"\.nb\s*\{\s*white-space:\s*nowrap", out)
         assert out.count('<span class="nb">e-invoicing</span>') == 2
         assert out.count('<span class="nb">month-end</span>') == 2
-        assert not re.search(r'(?:href="[^"]*|class="url"[^>]*>[^<]*|www\.)<span class="nb"', out)   # no span inside an address
+        assert not re.search(r'(?:href="[^"]*|class="url"[^>]*>[^<]*|www\.)<span class="nb"', out)
         assert 'class="nb">my-site' not in out and 'class="nb">my-notes' not in out
         assert '<a class="url" href="https://my-site.io/e-invoicing-guide">https://my-site.io/e-invoicing-guide</a>' in out
         assert '<a href="https://x.io/my-notes">my-notes</a>' in out
@@ -277,7 +263,6 @@ def test_html_sidebar_split(resume, template, sidebar):
     skills_in_sidebar = bool(m and "Cloud &amp; data" in m.group(1))
     assert skills_in_sidebar is sidebar
     if sidebar:
-        # education and experience stay in the main column
         assert "Universiti Malaya" not in m.group(1) and "Moneta Pay" not in m.group(1)
 
 
@@ -313,8 +298,6 @@ def test_skill_groups_keep_the_order_the_markdown_gives(template):
     assert pos == sorted(pos)
 
 
-# --- what the .json says ----------------------------------------------------------
-
 def test_json_resume(resume):
     j = br.json_resume(resume)
     b = j["basics"]
@@ -329,11 +312,11 @@ def test_json_resume(resume):
     assert (w1["startDate"], w1["endDate"]) == ("2021-06", "2023-02")
     assert len(w0["highlights"]) == 3
     assert j["skills"][0] == {"name": "Languages", "keywords": ["Go", "Python", "SQL"]}
-    assert j["skills"][1]["keywords"][0] == "AWS (EC2, RDS, SQS)"    # commas in parentheses do not split
+    assert j["skills"][1]["keywords"][0] == "AWS (EC2, RDS, SQS)"
     assert j["education"] == [{"institution": "Universiti Malaya", "area": "BSc Computer Science",
                                "endDate": "2021"}]
     assert j["certificates"][0]["name"] == "AWS Solutions Architect – Associate"
-    json.dumps(j)  # serializable
+    json.dumps(j)
 
 
 def test_json_resume_skills_led_resume():
@@ -384,8 +367,6 @@ def test_json_places_the_sections_json_resume_has_a_field_for():
     assert j["education"] == [{"institution": "UTAR", "area": "BSc Computer Science", "endDate": "2025",
                                "courses": ["Databases", "Algorithms"]}]
 
-
-# --- the command line -------------------------------------------------------------
 
 @pytest.fixture
 def md_copy(tmp_path):
@@ -460,7 +441,6 @@ def test_cli_missing_photo_exit_2(md_copy, capsys):
 
 @pytest.fixture
 def elsewhere(md_copy, tmp_path, monkeypatch):
-    """The session sits outside the workspace that holds resumes/moneta-backend-v1.md."""
     monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
     away = tmp_path / "elsewhere"
     away.mkdir()
@@ -484,8 +464,6 @@ def test_cli_json_names_each_section_it_cannot_place(tmp_path, capsys):
         "note: --json left out part of section 'Experience': JSON Resume has no field for it"]
     assert "Chess" not in md.with_suffix(".json").read_text(encoding="utf-8")
 
-
-# --- the PDF step with a stand-in browser (fast) -----------------------------------
 
 @pytest.mark.parametrize("browsers_path, expected", [
     ("/opt/pw-browsers", "it looked in PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers;"),
@@ -587,13 +565,11 @@ def test_cli_pdf_shrinks_a_spilling_resume_and_prints_the_page_count(
     monkeypatch.setattr(_FakeBrowser, "new_page", lambda self: _PagedPage(pages_at, scales))
     assert br.main([str(md_copy), "--pdf"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert min(scales) >= 0.9                       # the 10pt body never prints below 9pt
+    assert min(scales) >= 0.9
     assert out[1] == line
     assert (out[2:] and note in out[2]) if note else len(out) == 2
     assert md_copy.with_suffix(".pdf").read_bytes().count(b"/Type /Page") == int(line.split()[1])
 
-
-# --- print rules in the stylesheet (fast; the browser tier observes the same rules) --
 
 PRINT_RULES = {
     "long tokens wrap": r"\.bullets li[^{]*\{[^}]*overflow-wrap: anywhere",
@@ -614,8 +590,6 @@ def test_sidebar_templates_space_a_prose_skill_line_from_the_groups_below_it(tem
     css = (br.TEMPLATE_DIR / f"{template}.html").read_text(encoding="utf-8")
     assert re.search(r"\.line \+ \.skills[^{]*\{[^}]*margin-top", css)
 
-
-# --- browser tier: what a reader of the printed PDF gets ----------------------------
 
 JUNIOR_MD = """# Lim Wei Jie
 Junior Software Engineer · Kuala Lumpur, Malaysia · +60 12-345 6789 · weijie.lim@example.com · https://linkedin.com/in/weijie-lim-example · https://github.com/weijie-lim-example
@@ -654,12 +628,10 @@ Relevant coursework: Computer Organisation and Assembly Language, Data Structure
 """
 
 
-
 browser = pytest.mark.browser
 
 
 class Printed:
-    """A resume printed by a real Chromium: page count, text layer per page, and the PDF itself."""
 
     def __init__(self, pdf, pages):
         self.pdf, self.count = pdf, pages
@@ -696,7 +668,6 @@ def _with_style(html, css):
 
 
 def _skills_first(md):
-    """The same resume with Skills ahead of Summary: a sidebar template shows skills first by design."""
     skills = re.search(r"\n## Skills\n.*?(?=\n## |\Z)", md, re.S).group(0)
     return md.replace(skills, "", 1).replace("\n## Summary", skills.rstrip("\n") + "\n\n## Summary", 1)
 
@@ -739,8 +710,7 @@ def test_pdf_text_layer_carries_the_project_url(printed_by_template, template):
 
 
 def _reading(printed):
-    """Letters and digits in reading order: what an ATS or a screen reader gets, whatever the layout."""
-    lines = [ln for ln in printed.lines if ln.casefold() != "contact"]   # a sidebar's own label
+    lines = [ln for ln in printed.lines if ln.casefold() != "contact"]
     return re.sub(r"[^a-z0-9]", "", "".join(lines).casefold())
 
 
@@ -752,9 +722,8 @@ def test_every_template_prints_the_same_words_in_the_same_order(printed_by_templ
     assert got == expected, f"{template} departs from chicago at: …{expected[at:at + 40]} vs …{got[at:at + 40]}"
 
 
-_PADS = random.Random(7)      # uneven padding, so some e-invoicing lands where a line runs out
+_PADS = random.Random(7)
 _WORDS = [f"{'w' * _PADS.randint(1, 25)} e-invoicing" for _ in range(120)]
-# the Skills line, and a prose line too: accent-band shows skills as pills, which never split mid-item
 HYPHEN_RESUME = f"# A B\nDev · a@b.co\n## Summary\n{' '.join(_WORDS)}\n## Skills\n**Tools:** {', '.join(_WORDS)}\n"
 
 
@@ -762,7 +731,6 @@ HYPHEN_RESUME = f"# A B\nDev · a@b.co\n## Summary\n{' '.join(_WORDS)}\n## Skill
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_pdf_keeps_a_hyphenated_word_whole_at_the_end_of_a_line(template, tmp_path):
     html = br.html_str(br.parse_resume(HYPHEN_RESUME), template)
-    # control: without the rule the same line does break at the hyphen, so the scenario is real
     loose = _print(_with_style(html, ".nb { white-space: normal !important; }"), tmp_path, "loose")
     assert any(ln.endswith("e-") for ln in loose.lines)
     printed = _print(html, tmp_path)
@@ -790,7 +758,6 @@ def _has_ligature_glyph(text):
 
 @pytest.fixture(scope="module")
 def ligating_font(tmp_path_factory):
-    """An installed font whose fi/fl/ffi turn into one glyph, with the glyph visible in the text layer."""
     html = "<body style='font-size:14pt;font-variant-ligatures:normal'>" + "".join(
         f"<p style=\"font-family:'{font}'\">{i} {LIGATURE_WORDS}</p>" for i, font in enumerate(LIGATURE_FONTS))
     lines = _print(html, tmp_path_factory.mktemp("probe"), "probe").lines
@@ -823,7 +790,7 @@ def test_a_token_longer_than_the_line_wraps_inside_the_page(template, tmp_path):
     md = (f"# A B\nDev · a@b.co\n## Experience\n### Dev — Acme · 2024\n- Renamed {LONG_TOKEN} across the repo\n")
     printed = _print_resume(md, template, tmp_path)
     assert LONG_TOKEN in "".join(printed.lines)
-    assert not [ln for ln in printed.lines if LONG_TOKEN in ln]      # no line holds it whole
+    assert not [ln for ln in printed.lines if LONG_TOKEN in ln]
     assert max(len(ln) for ln in printed.lines) < len(LONG_TOKEN)
 
 

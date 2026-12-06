@@ -1,9 +1,3 @@
-"""Tests for ats_check.py — text-layer extraction, keyword coverage, 6-second lint, slop scan.
-
-No network. PDF extraction is exercised through monkeypatched backends (pypdf,
-pdftotext) plus one real pdftotext run on a hand-built PDF when pdftotext is on
-PATH.
-"""
 import json
 import pathlib
 import re
@@ -51,8 +45,6 @@ def _no_pdf_backends(monkeypatch):
     monkeypatch.setattr(ats, "optional_import", lambda name: None)
     monkeypatch.setattr(ats.shutil, "which", lambda name: None)
 
-
-# --- extract_text ----------------------------------------------------------------------
 
 def test_extract_text_docx_reads_the_text_layer(docx_text):
     assert "arif.rahman@example.com" in docx_text
@@ -146,7 +138,7 @@ def test_extract_text_pdftotext_failure_raises_valueerror(tmp_path, monkeypatch)
                                     b"Syntax Error: Couldn't find trailer dictionary\n\n"))
     with pytest.raises(ValueError, match="trailer") as e:
         ats.extract_text(pdf)
-    assert "Warning" not in str(e.value)  # only the last non-empty stderr line
+    assert "Warning" not in str(e.value)
 
 
 def test_extract_text_pdf_unavailable(tmp_path, monkeypatch):
@@ -157,7 +149,6 @@ def test_extract_text_pdf_unavailable(tmp_path, monkeypatch):
 
 
 def _tiny_pdf(text: str) -> bytes:
-    """A one-page PDF with `text` in Helvetica — enough for a real pdftotext run."""
     stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
     objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -180,7 +171,7 @@ def _tiny_pdf(text: str) -> bytes:
 def test_extract_text_real_pdftotext(tmp_path, monkeypatch):
     pdf = tmp_path / "hello.pdf"
     pdf.write_bytes(_tiny_pdf("Hello PostgreSQL 2024"))
-    monkeypatch.setattr(ats, "optional_import", lambda name: None)  # force the pdftotext path
+    monkeypatch.setattr(ats, "optional_import", lambda name: None)
     text, method = ats.extract_text(pdf)
     assert method == "pdftotext-raw"
     assert "Hello PostgreSQL 2024" in text
@@ -192,8 +183,6 @@ def test_extract_text_bad_docx_raises_valueerror(tmp_path):
     with pytest.raises(ValueError):
         ats.extract_text(bad)
 
-
-# --- keyword_coverage ------------------------------------------------------------------
 
 def test_keyword_coverage_on_sample_docx(docx_text):
     cov = ats.keyword_coverage(docx_text, ["Go", "PostgreSQL", "gRPC"])
@@ -211,15 +200,15 @@ def test_keyword_coverage_word_boundaries_and_literal_symbols():
 
 
 @pytest.mark.parametrize("text,keyword,found", [
-    ("We go live on Monday", "Go", False),                # 1-2 letter keywords match case-sensitively
-    ("Owned the Go-to-market plan", "Go", False),         # "-" + letter continues the word
-    ("Email me at arif@tm.net.my", ".NET", False),        # "." before a dotted keyword is no boundary
+    ("We go live on Monday", "Go", False),
+    ("Owned the Go-to-market plan", "Go", False),
+    ("Email me at arif@tm.net.my", ".NET", False),
     ("Ran the R&D budget", "R", False),
     ("Presented to the C-suite", "C", False),
-    ("Handled the rest of the backlog", "REST", False),   # ALL-CAPS keywords match case-sensitively
+    ("Handled the rest of the backlog", "REST", False),
     ("Built payment services in Go.", "Go", True),
     ("Moved C# services to .NET 8", ".NET", True),
-    ("Designed REST APIs", "API", True),                  # plural tolerance, both ways
+    ("Designed REST APIs", "API", True),
     ("Owned payment reconciliation", "Payments", True),
     ("Settled Payments daily", "payment", True),
 ])
@@ -238,15 +227,12 @@ def test_keyword_coverage_empty_list():
     assert ats.keyword_coverage("anything", []) == {"present": [], "missing": [], "ratio": 0.0}
 
 
-# --- keywords from a saved posting -----------------------------------------------------
-
 def _printed(argv, capsys):
     assert ats.main(argv) == 0
     return capsys.readouterr().out
 
 
 def test_posting_check_lists_the_skills_a_resume_lacks_and_never_the_benefits(tmp_path, capsys):
-    """The saved posting that once reported "Annual Leave" and "Gym" as missing keywords."""
     draft = tmp_path / "draft.md"
     draft.write_text("Jane Tan\nBuilt React.js and Next.js apps on Node.js with MySQL\n", encoding="utf-8")
     out = _printed([str(draft), "--posting", str(FIXTURES / "posting-benefits.md")], capsys)
@@ -267,11 +253,8 @@ def test_posting_check_reads_a_posting_without_bullets_or_sections(tmp_path, cap
     assert "**Keywords:** 2/4 present — missing: gRPC, C++" in out
 
 
-# --- lint_six_second -------------------------------------------------------------------
-
 @pytest.fixture
 def lint(tmp_path, capsys):
-    """The lint lines `ats_check.py <draft.md> --lint` prints for a markdown draft."""
     def run(text, *flags):
         draft = tmp_path / "draft.md"
         draft.write_text(text, encoding="utf-8")
@@ -285,7 +268,7 @@ def _fails(findings):
     return [f for f in findings if f.startswith("FAIL")]
 
 
-CONTACT = "a@b.co 555 1234 567 2024"      # an email, a phone and a year
+CONTACT = "a@b.co 555 1234 567 2024"
 
 
 def test_lint_passes_on_the_sample_resume(docx_text, lint):
@@ -296,10 +279,10 @@ def test_lint_passes_on_the_sample_resume(docx_text, lint):
 
 
 @pytest.mark.parametrize("contact_line,missing", [
-    ("Data Analyst · +65 9123 4567", "email"),       # the brief's case: no email
-    ("jane@example.com · 2019 - 2021", "phone"),     # a year range is not a phone number
+    ("Data Analyst · +65 9123 4567", "email"),
+    ("jane@example.com · 2019 - 2021", "phone"),
     ("jane@example.com · Universiti Malaya (2017 - 2021)", "phone"),
-    ("jane@example.com · expected IDR 10.000.000", "phone"),  # currency is not a phone number
+    ("jane@example.com · expected IDR 10.000.000", "phone"),
 ])
 def test_lint_flags_missing_contact(lint, contact_line, missing):
     fails = _fails(lint(f"Jane Tan\n{contact_line}\nExperience\nAnalyst — Acme · 2022 – Present\n"
@@ -382,7 +365,7 @@ def test_lint_skips_date_and_first_bullet_on_pdf_text(method):
     text = "Jane Tan\nSKILLS\nGo\nEXPERIENCE\nEngineer\nOwned things\njane@example.com +65 9123 4567\n"
     findings = ats.lint_six_second(text, target_title="Engineer", method=method)
     assert findings[:3] == ["ok contact", *PDF_SKIPS]
-    assert findings[3].startswith("ok length:")  # the rest still run
+    assert findings[3].startswith("ok length:")
     assert findings[4].startswith("skip title:") and not _fails(findings[4:])
 
 
@@ -431,7 +414,6 @@ def test_lint_first_bullet_warns_when_the_only_digits_are_names_and_versions(lin
     "Served three couriers with a Laravel 11 portal", "Wrote two MySQL indexes", "Cut page load from 4s to 1.2s",
     "Handled 200 merchants", "Reduced errors by 40%", "Led 5 engineers", "Processed 1,200 parcels a day",
     "Doubled export speed", "Shipped in 3-5 days", "Saved RM 5,000 a month",
-    # an estimate written the way the facts policy tells users to write it
     "Handled ~30 tickets a week", "Served ~200 users", "Supported 200+ users",
     "Processed 10,000+ requests a day", "Handled 30 tickets a week",
     "Maintained ~20 Laravel apps", "Wrote 40+ Cypress tests",
@@ -497,8 +479,6 @@ def test_cli_json_lint_carries_the_warn_level_and_exit_stays_zero(tmp_path, caps
     assert data["lint"][2].startswith("warn first-bullet:")
 
 
-# --- slop_scan -------------------------------------------------------------------------
-
 def test_slop_scan_counts_case_insensitive_word_bounded_sorted():
     text = "Robust design. A ROBUST queue; robustness is not a hit. I’m Passionate About Go. Streamlined."
     assert ats.slop_scan(text) == [("robust", 2), ("passionate about", 1)]
@@ -535,8 +515,6 @@ def test_get_slop_phrases_skips_comments_and_blanks(tmp_path):
     assert ats.get_slop_phrases(f) == ["synergy", "delve"]
 
 
-# --- CLI -------------------------------------------------------------------------------
-
 def test_cli_docx_keywords_lint_slop(sample_docx, capsys):
     rc = ats.main([str(sample_docx), "--keywords", "Go,PostgreSQL,gRPC", "--lint", "--slop"])
     out = capsys.readouterr().out
@@ -570,7 +548,6 @@ VALUE_FLAGS = {"--posting": str(SAMPLE_JD), "--keywords": "Go,gRPC", "--target-t
 
 
 def _documented_invocations():
-    """(file, flags) for every `ats_check.py ...` command the instruction files give."""
     found = []
     for path in sorted(SKILLS.rglob("*.md")):
         text = path.read_text(encoding="utf-8")
@@ -609,15 +586,14 @@ def test_cli_markdown_lint_target_title_and_slop_hits(tmp_path, capsys):
                      encoding="utf-8")
     rc = ats.main([str(draft), "--slop", "--target-title", "Frontend Engineer"])
     out = capsys.readouterr().out
-    assert rc == 0  # FAIL lines never change the exit code
+    assert rc == 0
     assert "**Method:** markdown" in out
-    assert "FAIL title:" in out and "ok contact" in out  # --target-title implies --lint
+    assert "FAIL title:" in out and "ok contact" in out
     assert "robust ×2" in out and "passionate about ×1" in out
 
 
 @pytest.fixture
 def workspace_session(tmp_path, monkeypatch):
-    """A workspace holding resumes/draft.md and postings/jd.md, and a session in another folder."""
     for name, source in (("resumes/draft.md", SAMPLE), ("postings/jd.md", SAMPLE_JD)):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")

@@ -1,9 +1,3 @@
-"""Live smoke tests against the real job boards.
-
-Marked `network`, so CI (`pytest -m "not network"`) skips them; run them by
-hand with `python3 -m pytest -q -m network`. Each assertion message carries
-the source module's `LAST_WARNINGS`, so a failure says which HTTP call broke.
-"""
 import pathlib
 import sys
 
@@ -15,7 +9,6 @@ pytestmark = pytest.mark.network
 
 @pytest.fixture(scope="module")
 def jobstreet_results():
-    """One live JobStreet MY search, shared by the tests that need it."""
     from sources import jobstreet
     jobs = jobstreet.search("software engineer", "Kuala Lumpur", country="MY")
     return jobs, list(jobstreet.LAST_WARNINGS)
@@ -33,11 +26,6 @@ def test_mcf_live():
 
 
 def test_fetch_posting_live_jobstreet_id(jobstreet_results):
-    """fetch_posting turns a live JobStreet id into a posting.
-
-    Tries the first three search results, so one expired or odd listing
-    does not fail the test; every miss is reported if none fetches.
-    """
     jobs, _ = jobstreet_results
     if not jobs:
         pytest.skip("the live JobStreet search returned nothing to fetch")

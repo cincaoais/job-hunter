@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Turn a job URL (or a board id) into a clean markdown posting file.
-
-  python3 fetch_posting.py https://my.jobstreet.com/job/94655291 --save
-  python3 fetch_posting.py 94655291 --print
-  python3 fetch_posting.py --stdin --company Acme --title "Backend Engineer" --save
-
-Known boards go through their own detail API (`sources/`), which gives the
-real description instead of a scraped page: JobStreet ids, LinkedIn job ids
-and MyCareersFuture uuids (screening questions included). Any
-other URL is fetched and reduced to the largest `<main>`/`<article>` block.
-When a site answers with a bot challenge the stealth browser
-(`pip install cloakbrowser`) is used if it is installed.
-
-Exit codes: 0 ok, 2 bad arguments, 3 blocked by a bot challenge, 4 not found
-(no such job, or the page could not be fetched). Network failures are
-reported, never raised.
-"""
 from __future__ import annotations
 
 import argparse
@@ -45,8 +28,6 @@ BROWSER_HEADERS = {
 }
 
 BLOCKED_MSG = "blocked; paste the posting text instead (or pip install cloakbrowser)"
-# Under this many characters a generic page is assumed to render its posting
-# with JavaScript, so the stealth browser is worth a try if it is installed.
 MIN_GENERIC_TEXT = 200
 # A single-page app paints after DOMContentLoaded, so a thin first read is
 # retried once the network goes quiet (or after this long, whichever first).
@@ -66,11 +47,8 @@ LOGIN_WALL_TITLES = ("sign in", "sign up", "log in", "login", "log masuk", "daft
 
 FRONTMATTER_KEYS = ("source", "url", "company", "title", "location", "salary",
                     "posted", "fetched", "screening_questions")
-# Fallback country when the host does not say which market a board id is from.
 BOARD_DEFAULT_COUNTRY = {"jobstreet": "MY", "linkedin": "MY", "mcf": "SG"}
 
-
-# --- classify ----------------------------------------------------------------
 
 _JOBSTREET_RE = re.compile(r"jobstreet\.com(?:\.[a-z]{2})?/(?:[\w.-]+/)*job/(\d+)", re.I)
 # The slug form ends in the id ("...-at-grab-4455634411"), the short form is
@@ -91,7 +69,6 @@ def _host(url: str) -> str:
 
 
 def _country_of(url: str) -> str:
-    """Market from the host: my./sg. subdomain, a JobStreet country domain, or the board's own market."""
     host = _host(url)
     if "mycareersfuture" in host:
         return "SG"
@@ -105,12 +82,6 @@ def _country_of(url: str) -> str:
 
 
 def classify(target: str) -> tuple[str, str, str]:
-    """`(source, id, country)` for a job URL, or a bare board id.
-
-    A bare number is a JobStreet MY id and a bare 32-hex string an MCF uuid
-    (the two ids users copy most). Anything unrecognized comes back as
-    `("generic", <target>, "")` for the plain-HTML path.
-    """
     text = (target or "").strip()
     if _BARE_ID_RE.match(text):
         return "jobstreet", text, "MY"
@@ -126,10 +97,7 @@ def classify(target: str) -> tuple[str, str, str]:
     return "generic", text, ""
 
 
-# --- generic extraction ------------------------------------------------------
-
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title\s*>", re.S | re.I)
-# Chrome, furniture and head metadata: gone before anything is measured.
 # `<form>` is deliberately NOT here: Workday, Lever and SmartRecruiters nest
 # the whole description inside the apply form, so dropping it empties the
 # page. Only the form's own widgets go.
@@ -141,12 +109,11 @@ _DROP_RE = re.compile(
 
 
 def _blocks(html: str, tag: str) -> list[str]:
-    """Inner HTML of every `<tag>` element, nesting-aware."""
     out = []
     token_re = re.compile(rf"<(/?){tag}\b[^>]*?(/?)>", re.I)
     tokens = list(token_re.finditer(html))
     for i, start in enumerate(tokens):
-        if start.group(1) or start.group(2):  # a close or self-closing tag
+        if start.group(1) or start.group(2):
             continue
         depth = 0
         for token in tokens[i:]:
@@ -160,13 +127,6 @@ def _blocks(html: str, tag: str) -> list[str]:
 
 
 def generic_extract(html: str) -> dict:
-    """`{"title", "text"}` from an arbitrary job page.
-
-    The `<title>` tag gives the title. Script/style/nav/header/footer/form
-    blocks are dropped, then the largest `<main>`/`<article>` block wins —
-    falling back to `<body>`, then to whatever is left — and is flattened to
-    markdown-ish text.
-    """
     raw = html if isinstance(html, str) else (html or b"").decode("utf-8", "replace")
     title_match = _TITLE_RE.search(raw)
     title = html_to_text(title_match.group(1)) if title_match else ""
@@ -182,8 +142,6 @@ def generic_extract(html: str) -> dict:
     return {"title": html_mod.unescape(title).strip(), "text": best}
 
 
-# --- fetching ----------------------------------------------------------------
-
 def _as_text(body) -> str:
     if isinstance(body, bytes):
         return body.decode("utf-8", "replace")
@@ -191,7 +149,6 @@ def _as_text(body) -> str:
 
 
 def looks_blocked(status: int, body) -> bool:
-    """True when this response is a bot challenge rather than the posting."""
     if status in BLOCK_STATUSES:
         return True
     low = _as_text(body)[:200_000].lower()
@@ -199,14 +156,12 @@ def looks_blocked(status: int, body) -> bool:
 
 
 def is_login_wall(url: str, title: str) -> bool:
-    """True when a linkedin.com page is titled as its login or sign-up wall."""
     low = (title or "").lower()
     return ("linkedin.com" in _host(url) and "hiring" not in low
             and any(marker in low for marker in LOGIN_WALL_TITLES))
 
 
 def fetch_html(url: str, *, get=None) -> tuple[int, str]:
-    """GET `url` with the identified UA, retrying once as a browser."""
     get = get or http_get
     status, body = get(url, None)
     if status == 200 and not looks_blocked(status, body):
@@ -214,14 +169,12 @@ def fetch_html(url: str, *, get=None) -> tuple[int, str]:
     status2, body2 = get(url, dict(BROWSER_HEADERS))
     if status2 == 200 and not looks_blocked(status2, body2):
         return status2, _as_text(body2)
-    # Keep whichever answer is more informative for the caller's diagnosis.
     if status2 in BLOCK_STATUSES or status not in BLOCK_STATUSES:
         return status2, _as_text(body2)
     return status, _as_text(body)
 
 
 def _page_of(browser):
-    """CloakBrowser's launch() may hand back a browser or a page."""
     for name in ("new_page", "newPage", "page"):
         factory = getattr(browser, name, None)
         if callable(factory):
@@ -234,7 +187,6 @@ def _inner_text(page) -> str:
 
 
 def _settle(page) -> None:
-    """Give a JavaScript-rendered page a moment to paint."""
     for wait in (lambda: page.wait_for_load_state("networkidle", timeout=15000),
                  lambda: page.wait_for_timeout(SETTLE_MS)):
         try:
@@ -246,7 +198,6 @@ def _settle(page) -> None:
 
 
 def browse(url: str, *, cloak=None) -> dict | None:
-    """`{"title", "text"}` via the stealth browser, or None if unavailable."""
     module = cloak if cloak is not None else optional_import("cloakbrowser")
     if module is None:
         return None
@@ -264,7 +215,7 @@ def browse(url: str, *, cloak=None) -> dict | None:
                 _settle(page)
                 text = max(text, _inner_text(page), key=len)
             title = str(page.evaluate("() => document.title") or "").strip()
-    except Exception:  # a missing binary, a timeout, an API change: all "blocked"
+    except Exception:
         text, title = "", ""
     finally:
         for obj in (page, browser):
@@ -280,11 +231,6 @@ def browse(url: str, *, cloak=None) -> dict | None:
 
 
 def is_browser_blocked(got: dict) -> bool:
-    """True when the stealth browser still met a wall, or rendered next to nothing.
-
-    Such a page is never saved as a posting: it is a challenge (and may
-    carry the user's IP address), not a job description.
-    """
     text = str(got.get("text") or "")
     head = (str(got.get("title") or "") + "\n" + text[:BROWSER_MARKER_SPAN]).lower()
     if any(marker in head for marker in BROWSER_BLOCK_MARKERS):
@@ -295,18 +241,12 @@ def is_browser_blocked(got: dict) -> bool:
 def _source_module(name: str):
     try:
         return __import__(f"sources.{name}", fromlist=[name])
-    except Exception:  # a broken source must not crash the fetch
+    except Exception:
         return None
 
 
 def fetch_board(source: str, job_id: str, country: str,
                 *, detail_fetch=None) -> tuple[dict | None, str]:
-    """`(job, "")` from one board's detail API, or `(None, reason)`.
-
-    A board that is down must not look like a job that is gone: a failed
-    detail call or a recorded warning gives an `"unavailable: ..."` reason,
-    while a 404/410 (or a clean empty answer) means `"not found: ..."`.
-    """
     module = _source_module(source)
     if module is None:
         return None, f"unavailable: the {source} module could not be loaded"
@@ -314,7 +254,7 @@ def fetch_board(source: str, job_id: str, country: str,
     try:
         got = module.detail(job_id, country=country or BOARD_DEFAULT_COUNTRY.get(source, "MY"),
                             fetch=fetch_fn)
-    except Exception as exc:  # never a traceback for a network or payload surprise
+    except Exception as exc:
         return None, (f"unavailable: {source} failed ({type(exc).__name__}: {exc})"
                       " — try again later or paste the posting text")
     if not got:
@@ -329,14 +269,6 @@ def fetch_board(source: str, job_id: str, country: str,
 
 
 def fetch(target: str, *, get=None, detail_fetch=None) -> tuple[dict | None, str]:
-    """`(job, "")` for a posting, or `(None, reason)`.
-
-    `reason` is `"blocked"` when only a bot challenge came back,
-    `"unavailable: ..."` when the board failed (it is down, not the job), or
-    `"not found: ..."` when the board has no such job / the page would not
-    load. Pure apart from the injected `get` (generic HTTP) and
-    `detail_fetch` (the board APIs).
-    """
     source, job_id, country = classify(target)
     if source != "generic":
         job, reason = fetch_board(source, job_id, country, detail_fetch=detail_fetch)
@@ -352,9 +284,6 @@ def fetch(target: str, *, get=None, detail_fetch=None) -> tuple[dict | None, str
         return None, f"not found: {url!r} is not a URL or a known job id"
     status, body = fetch_html(url, get=get)
     blocked = looks_blocked(status, body)
-    # A 200 body is parsed even when it trips a challenge marker: a security
-    # engineer's JD may simply contain the words "access denied". The browser
-    # is only worth starting when what came back is too thin to be a posting.
     extracted = generic_extract(body) if status == 200 else {"title": "", "text": ""}
     if len(extracted["text"]) < MIN_GENERIC_TEXT and (blocked or status == 200):
         got = browse(url)
@@ -362,8 +291,6 @@ def fetch(target: str, *, get=None, detail_fetch=None) -> tuple[dict | None, str
             return None, "blocked"
         if got and len(got["text"]) > len(extracted["text"]):
             extracted = {"title": got["title"] or extracted["title"], "text": got["text"]}
-    # A thin page that still trips a challenge marker is a challenge page, not
-    # a posting: never let its text through as a job description.
     if blocked and len(extracted["text"]) < MIN_GENERIC_TEXT:
         return None, "blocked"
     if is_login_wall(url, extracted["title"]):
@@ -379,8 +306,6 @@ def fetch(target: str, *, get=None, detail_fetch=None) -> tuple[dict | None, str
             "description_md": extracted["text"]}, ""
 
 
-# --- rendering and saving ----------------------------------------------------
-
 _NEEDS_QUOTE = ":#&*!|>%@`\"'{}[],"
 # YAML 1.1 (still what many parsers do) reads these bare words as booleans or
 # null, so a title of "No" or a location of "On" must stay a string.
@@ -388,7 +313,6 @@ _RESERVED_WORDS = {"yes", "no", "true", "false", "null", "on", "off", "~", "y", 
 
 
 def _scalar(value) -> str:
-    """A YAML-safe one-line scalar: quoted only when it has to be."""
     text = "" if value is None else str(value).strip()
     text = re.sub(r"\s+", " ", text)
     if not text:
@@ -409,7 +333,6 @@ def _value_of(job: dict, key: str):
 
 
 def render_posting(job: dict) -> str:
-    """The saved posting: YAML frontmatter then a `## Description` body."""
     job = job or {}
     lines = ["---"]
     for key in FRONTMATTER_KEYS:
@@ -428,7 +351,6 @@ def render_posting(job: dict) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-# [ \t] not \s: an empty `url:` must not read the next line as its value.
 _URL_LINE_RE = re.compile(r"^url:[ \t]*(.*?)[ \t]*$", re.M)
 
 
@@ -445,27 +367,18 @@ def _saved_url(path: Path) -> str:
 
 
 def _is_same_posting(path: Path, url: str, description: str) -> bool:
-    """Same url; a posting with no url is the same only when its text is too."""
     if _saved_url(path) != url:
         return False
     return bool(url) or _saved_text(path).partition("\n## Description")[2].strip() == description
 
 
 def posting_slug(job: dict) -> str:
-    """`<company>-<title>` slug, with a usable fallback when both are blank."""
     job = job or {}
     slug = slugify(f"{job.get('company') or ''} {job.get('title') or ''}")
     return slug or slugify(f"{job.get('source') or ''} posting") or "posting"
 
 
 def save(job: dict, *, ws: Path | None = None) -> Path:
-    """Write `postings/<company>-<title>.md`; `-2`, `-3`… for a different url.
-
-    Re-fetching the same url overwrites its file, so a posting never piles up
-    duplicates, while two different jobs with the same company and title get
-    their own files. A pasted posting has no url, so identical text overwrites
-    and different text gets its own file.
-    """
     root = (ws or workspace_dir()) / "postings"
     root.mkdir(parents=True, exist_ok=True)
     slug = posting_slug(job)
@@ -481,8 +394,6 @@ def save(job: dict, *, ws: Path | None = None) -> Path:
         return path
     raise AssertionError("unreachable")  # pragma: no cover
 
-
-# --- CLI ---------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(

@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""LinkedIn guest job search (no login, no API key).
-
-The guest endpoints return HTML fragments, so the parsers work over the
-recorded markup. LinkedIn throttles hard: at most 3 pages, one page per
-PAGE_DELAY seconds, and any non-200 stops the walk with a warning.
-"""
 from __future__ import annotations
 
 import html as html_mod
@@ -62,13 +56,11 @@ def _country(country: str) -> str:
 
 
 def _text(html: str) -> str:
-    """Tag-free, entity-decoded, whitespace-collapsed inline text."""
     s = re.sub(r"<[^>]*>", " ", html or "")
     return re.sub(r"\s+", " ", html_mod.unescape(s)).strip()
 
 
 def _label_currency(label: str) -> str:
-    """Currency claimed by the card's own salary label ("" when unknown)."""
     text = label or ""
     if _LABEL_MYR_RE.search(text):
         return "MYR"
@@ -78,10 +70,6 @@ def _label_currency(label: str) -> str:
 
 
 def parse_salary(label: str) -> tuple[int | None, int | None]:
-    """Guest cards show e.g. "MYR8,000.00 - MYR12,000.00"; no digits -> (None, None).
-
-    The label's period counts: an annual or hourly figure comes back converted
-    to monthly."""
     return to_monthly(*first_two_ints(label), label)
 
 
@@ -95,7 +83,6 @@ def _as_text(raw: bytes | str) -> str:
 
 
 def _inner_div(html: str, start: int) -> str:
-    """Inner HTML of the <div> whose opening tag ends at `start` (depth-aware)."""
     depth = 1
     for m in re.finditer(r"<div\b|</div\s*>", html[start:]):
         depth += 1 if m.group(0).startswith("<div") else -1
@@ -145,11 +132,6 @@ def parse_search(raw: bytes | str, *, country: str) -> list[dict]:
 def search(keywords: str, location: str, *, country: str, days: int | None = None,
            salary_min: int | None = None, pages: int = 1, fetch=None,
            sleep=time.sleep) -> list[dict]:
-    """Walk the guest search pages, pausing PAGE_DELAY seconds between them.
-
-    `salary_min` has no guest filter and is ignored; `sleep` is injectable so
-    tests run instantly. Never raises on HTTP failure (see LAST_WARNINGS).
-    """
     LAST_WARNINGS.clear()
     country = _country(country)
     fetch = fetch or default_fetch
@@ -181,7 +163,6 @@ def search(keywords: str, location: str, *, country: str, days: int | None = Non
 
 
 def _detail_location(html: str) -> str:
-    """The top card's bullet flavor that is not metadata ("47 applicants")."""
     for classes, inner in _DETAIL_FLAVOR_RE.findall(html):
         if "metadata" in classes:
             continue
@@ -213,7 +194,6 @@ def parse_detail(raw: bytes | str, *, country: str) -> dict:
 
 
 def detail(job_id: str, *, country: str, fetch=None) -> dict | None:
-    """Fetch the guest jobPosting fragment; None when the request or job is missing."""
     LAST_WARNINGS.clear()
     fetch = fetch or default_fetch
     status, body = fetch(f"{GUEST_API}/jobPosting/{job_id}", {"User-Agent": BROWSER_UA},

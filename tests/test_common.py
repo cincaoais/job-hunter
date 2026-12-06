@@ -59,8 +59,6 @@ def test_workspace_dir_local_folder(tmp_path, monkeypatch):
     assert c.workspace_dir() == tmp_path / "job-hunt"
 
 
-# --- table heading scope --------------------------------------------------
-
 MD2 = ("## Pipeline\n"
        "no table here yet\n"
        "\n"
@@ -77,14 +75,10 @@ def test_read_table_heading_scope_does_not_leak_into_next_section():
 def test_write_table_inserts_under_heading_without_touching_other_sections():
     out = c.write_table(MD2, ["Company", "Role"], [{"Company": "Shopee", "Role": "Data"}], heading="## Pipeline")
     assert "| Shopee | Data |" in out
-    # Offers section and its row are untouched.
     assert c.read_table(out, "## Offers") == (["Company", "Status"], [{"Company": "Grab", "Status": "pending"}])
-    # New table lands inside the Pipeline section, before the Offers heading.
     assert c.read_table(out, "## Pipeline") == (["Company", "Role"], [{"Company": "Shopee", "Role": "Data"}])
     assert out.index("Shopee") < out.index("## Offers")
 
-
-# --- escaped pipes in cells -------------------------------------------------
 
 def test_write_then_read_table_round_trips_pipe_in_cell():
     md = "| A | Notes |\n|---|---|\n| x | y |\n"
@@ -107,8 +101,6 @@ def test_read_write_read_table_round_trips_raw_pipe_in_last_cell():
     out = c.write_table(md, cols, rows)
     assert c.read_table(out)[1][0]["B"] == "note with | pipe"
 
-
-# --- http helpers ------------------------------------------------------------
 
 class _FakeResp:
     def __init__(self, status, body):
@@ -263,8 +255,6 @@ def test_default_fetch_sends_the_request_the_method_asks_for(monkeypatch, method
     assert req.get_method() == expected_method and req.get_header("X-test") == "1"
     assert (json_mod.loads(req.data) if req.data else None) == expected_body
 
-# The one place salary labels are tested: first_two_ints reads the figures, to_monthly the period.
-
 @pytest.mark.parametrize("label, expected", [
     ("RM 15,000 - RM 20,000 per month", (15000, 20000)),
     ("$4,000 \u2013 $6,500 per month", (4000, 6500)),
@@ -320,11 +310,8 @@ def test_write_text_atomic_uses_lf_newlines(tmp_path):
     assert path.read_bytes() == b"a\nb\n"
 
 
-# --- resolve_input --------------------------------------------------------
-
 @pytest.fixture
 def folders(tmp_path, monkeypatch):
-    """A workspace and a different current folder, each holding resumes/a.md when asked."""
     workspace, cwd = tmp_path / "ws", tmp_path / "elsewhere"
     for folder in (workspace, cwd):
         folder.mkdir()
