@@ -502,6 +502,20 @@ def test_shared_mode_uses_session_binding_when_jh_person_is_unset(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_unreadable_binding_counts_as_no_person(tmp_path):
+    repo, scripts, home = _make_shared_repo(tmp_path, ("alice", "bob"))
+    sessions = repo / "people" / ".sessions"
+    sessions.mkdir(parents=True, exist_ok=True)
+    (sessions / "sess-bad").write_bytes(b"\xff\xfe\x81")
+    r = subprocess.run([sys.executable, str(scripts / "workspace.py"), "where"],
+                       cwd=repo, env=_clean_env(home, CLAUDE_CODE_SESSION_ID="sess-bad"),
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 2
+    assert "no person selected: ask who this session is for" in r.stdout + r.stderr
+    assert "Traceback" not in r.stderr
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 @pytest.mark.parametrize("folder", ["café_repo", "丁_repo"])
 def test_non_ascii_repo_path_works_under_locale_encoding(tmp_path, folder):
     repo = tmp_path / folder

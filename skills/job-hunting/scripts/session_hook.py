@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _common import list_people, people_root, person_dir, session_binding_path, use_utf8_output
+from _common import list_people, people_root, person_dir, read_binding, session_binding_path, use_utf8_output
 
 _PEOPLE_REF_RE = re.compile(
     r"(?<![A-Za-z0-9_.-])people[/\\]([^/\\\s\"';&|)]+)",
@@ -47,15 +47,7 @@ def _bound_slug(root: Path, payload: dict) -> str | None:
     session_id = payload.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     if not isinstance(session_id, str) or not session_id:
         return None
-    binding = session_binding_path(session_id, root=root)
-    if binding is None or not binding.is_file():
-        return None
-    try:
-        text = binding.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    lines = text.splitlines()
-    slug = lines[0].strip() if lines else ""
+    slug = read_binding(session_binding_path(session_id, root=root))
     if not slug:
         return None
     folder = person_dir(slug, root=root)

@@ -15,6 +15,7 @@ from _common import (
     main_checkout_root,
     people_root,
     person_dir,
+    read_binding,
     session_binding_path,
     slugify,
     use_utf8_output,
@@ -105,14 +106,12 @@ def cmd_use(slug: str, session: str | None) -> int:
     if binding is None:
         print(f"people.py: invalid session id: {session_id}", file=sys.stderr)
         return 2
-    if binding.is_file():
-        lines = binding.read_text(encoding="utf-8").splitlines()
-        current = lines[0].strip() if lines else ""
-        if current == slug:
-            return 0
-        if current:
-            print(f"this session works for {current}: start a new session for {slug}", file=sys.stderr)
-            return 2
+    current = read_binding(binding)
+    if current == slug:
+        return 0
+    if current:
+        print(f"this session works for {current}: start a new session for {slug}", file=sys.stderr)
+        return 2
     sessions_dir = binding.parent
     sessions_dir.mkdir(parents=True, exist_ok=True)
     cutoff = time.time() - 30 * 86400

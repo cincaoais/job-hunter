@@ -49,11 +49,11 @@ def write_text_atomic(path: Path, text: str) -> None:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+\Z")
+SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def main_checkout_root() -> Path | None:
-    root = _REPO_ROOT.resolve()
+    root = _REPO_ROOT
     try:
         r = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
@@ -93,12 +93,22 @@ def person_dir(slug: str, root: Path | None = None) -> Path | None:
 
 
 def session_binding_path(session_id: str, root: Path | None = None) -> Path | None:
-    if not session_id or not SESSION_ID_RE.fullmatch(session_id):
+    if not SESSION_ID_RE.fullmatch(session_id):
         return None
     root = people_root() if root is None else root
     if root is None:
         return None
     return root / ".sessions" / session_id
+
+
+def read_binding(binding: Path | None) -> str:
+    if binding is None or not binding.is_file():
+        return ""
+    try:
+        lines = binding.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return lines[0].strip() if lines else ""
 
 
 def list_people(root: Path | None = None) -> list[str]:
@@ -119,10 +129,7 @@ def workspace_dir() -> Path:
     if root is not None:
         slug = os.environ.get("JH_PERSON") or ""
         if not slug:
-            binding = session_binding_path(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), root=root)
-            if binding is not None and binding.is_file():
-                lines = binding.read_text(encoding="utf-8").splitlines()
-                slug = lines[0].strip() if lines else ""
+            slug = read_binding(session_binding_path(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), root=root))
         folder = person_dir(slug, root=root) if slug else None
         if folder is not None and folder.is_dir():
             return folder
