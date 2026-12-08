@@ -121,7 +121,8 @@ accent placement, so the same content drops into any of them.
 
 Typography numbers that work (any tier):
 
-- Body 10pt — floor is 9pt; below that **cut content, never shrink text**.
+- Body 10pt — floor is 9pt; the build never shrinks the print, so over
+  the length rule **cut content, never shrink text**.
   Headings ~14pt; name ≈1.5× heading size (up to 1.85× for an executive
   look); secondary text (dates, locations) 0.875× body; line-height 1.4–1.5.
 - Bold means semibold (600), not heavy; hierarchy comes from size and

@@ -13,9 +13,10 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
            headers or footers
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
-           cloakbrowser), then a `PDF: N page(s)` line; a spill onto an extra
-           page is retried at 97% down to 90% scale. With no renderer the .html
-           is written instead and a "PDF skipped" line says how to get the PDF
+           cloakbrowser), then a `PDF: N page(s)` line. The PDF is never
+           shrunk; over the length rule, cut content. With no renderer the
+           .html is written instead and a "PDF skipped" line says how to get
+           the PDF
   --json   JSON Resume v1 (portable resume data); a section it cannot place
            is left out and noted on stderr
 
@@ -725,18 +726,8 @@ def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
     try:
         page = browser.new_page()
         page.goto(page_url, wait_until="load")
-
-        def print_at(scale: float) -> int:
-            page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True, scale=scale)
-            return _count_pages(out)
-
-        fit.update(pages=print_at(1.0), scale=1.0)
-        if fit["pages"] > 1:
-            for scale in (0.97, 0.94, 0.92, 0.9):
-                if (pages := print_at(scale)) < fit["pages"]:
-                    fit.update(pages=pages, scale=scale)
-                    return
-            print_at(1.0)
+        page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True)
+        fit["pages"] = _count_pages(out)
     finally:
         browser.close()
 
@@ -1038,8 +1029,6 @@ def main(argv=None) -> int:
             if render_pdf(html_text, pdf_path, failures, fit):
                 print(pdf_path)
                 print(f"PDF: {fit['pages']} page(s)")
-                if fit["scale"] < 1:
-                    print(f"PDF: printed at {fit['scale']:.0%} to remove a page (10pt body prints at {10 * fit['scale']:.1f}pt)")
             else:
                 if not a.html:
                     write(".html", html_text)
