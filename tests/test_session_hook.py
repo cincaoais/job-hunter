@@ -198,7 +198,9 @@ def test_hooks_json_valid_and_scripts_exist():
     ]
     assert len(commands) == 2
     for cmd in commands:
-        rel = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"]+)", cmd)
+        assert '"/people"' in cmd or '/people"' in cmd
+        assert '/.git"' in cmd
+        rel = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"]+/scripts/jh)\b", cmd)
         assert rel is not None, cmd
         assert (ROOT / rel.group(1)).is_file()
         script = re.search(r"([a-z_]+\.py)\b", cmd)
