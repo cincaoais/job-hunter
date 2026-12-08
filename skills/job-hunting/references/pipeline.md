@@ -142,8 +142,9 @@ done instead.
 - **Runway-aware urgency**: runway = months of pay without a job; an
   employed user has none, so use the date they want a role by (profile §1
   Urgency). Under 3 months of runway → widen targets one notch, add
-  agencies and contract roles (`markets/<cc>.md`), raise the cap to 20 if
-  hours allow; over 6 months → hold the bar and the referral-first rule.
+  agencies and contract roles (`markets/<cc>.md`), recompute the cap from
+  added hours (`strategy.md` §5); over 6 months → hold the bar and the
+  referral-first rule.
 - **Median search length**: `market.md` §3 when it has a figure; else the
   fallback 82–108 days (Huntr tracker users, not MY or SG data, Q1/Q2 2026, as
   of 2026-Q2). Add the notice period (`markets/<cc>.md` §7) and say the sum,
