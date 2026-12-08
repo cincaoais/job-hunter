@@ -11,7 +11,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 FILES = {"profile.md": "profile-template.md", "pipeline.md": "pipeline-template.md",
          "contacts.md": "contacts-template.md", "answers.md": "answers-template.md",
          "market.md": "market-template.md"}
-DIRS = ["postings", "resumes", "letters", "dossiers", "reviews", "interviews", "market"]
+DIRS = ["postings", "resumes", "letters", "dossiers", "reviews", "interviews", "market", "applications"]
 
 def init(ws: Path) -> list[str]:
     created = []

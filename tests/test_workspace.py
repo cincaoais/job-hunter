@@ -15,8 +15,18 @@ def test_init_creates_files(tmp_path):
     assert r.returncode == 0, r.stderr
     for f in ["profile.md", "pipeline.md", "contacts.md", "answers.md", "market.md", "seen-jobs.json"]:
         assert (tmp_path / f).exists()
-    for d in ["postings", "resumes", "letters", "dossiers", "reviews", "interviews", "market"]:
+    for d in ["postings", "resumes", "letters", "dossiers", "reviews", "interviews", "market", "applications"]:
         assert (tmp_path / d).is_dir()
+
+def test_init_adds_applications_to_existing_workspace(tmp_path):
+    env = {**os.environ, "JOB_HUNT_DIR": str(tmp_path)}
+    subprocess.run([sys.executable, str(SCRIPTS / "workspace.py"), "init"], env=env, check=True)
+    (tmp_path / "applications").rmdir()
+    (tmp_path / "profile.md").write_text("mine", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "workspace.py"), "init"], env=env, capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "applications").is_dir()
+    assert (tmp_path / "profile.md").read_text(encoding="utf-8") == "mine"
 
 def test_init_is_idempotent(tmp_path):
     env = {**os.environ, "JOB_HUNT_DIR": str(tmp_path)}

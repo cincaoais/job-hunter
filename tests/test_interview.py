@@ -11,6 +11,7 @@ SCRIPTS = ROOT / "skills" / "job-hunting" / "scripts"
 FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(SCRIPTS))
 
+import _common  # noqa: E402
 import interview  # noqa: E402
 from _common import read_table, write_table  # noqa: E402
 
@@ -32,6 +33,7 @@ def run(capsys, *argv):
 
 
 def meta(path):
+    assert interview.parse_frontmatter is _common.parse_frontmatter
     return interview.parse_frontmatter(path.read_text(encoding="utf-8"))
 
 

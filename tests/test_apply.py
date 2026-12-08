@@ -1,0 +1,448 @@
+from dataclasses import replace
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills" / "job-hunting" / "scripts"
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
+APPLY_WS = FIXTURES / "apply" / "workspace"
+sys.path.insert(0, str(SCRIPTS))
+
+import apply  # noqa: E402
+import apply_platforms as ap  # noqa: E402
+from _common import read_table  # noqa: E402
+
+TODAY = "2026-10-01"
+COMPANY = "Harbour Payments"
+ROLE = "Senior Backend Engineer"
+SLUG = "harbour-payments-senior-backend-engineer"
+
+
+def _snapshot(root: pathlib.Path) -> dict[pathlib.Path, bytes | None]:
+    snap: dict[pathlib.Path, bytes | None] = {}
+    for p in sorted(root.rglob("*")):
+        if ".git" in p.parts or "__pycache__" in p.parts:
+            continue
+        snap[p] = p.read_bytes() if p.is_file() else None
+    return snap
+
+
+def _run(capsys, *argv):
+    code = apply.main(list(argv))
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+def _run_refusal(ws: pathlib.Path, capsys, *argv):
+    before = _snapshot(ws)
+    code, out = _run(capsys, *argv)
+    assert code == 2
+    assert _snapshot(ws) == before
+    return out
+
+
+def _patch_platform(monkeypatch, name: str, *, verified_on: str | None = "2026-12-02", terms_date: str | None = None):
+    patched = []
+    for p in ap.PLATFORMS:
+        if p.name == name:
+            kw = {"verified_on": verified_on}
+            if terms_date is not None:
+                kw["terms_date"] = terms_date
+            patched.append(replace(p, **kw))
+        else:
+            patched.append(p)
+    monkeypatch.setattr(ap, "PLATFORMS", tuple(patched))
+
+
+def _set_profile_field(ws: pathlib.Path, label: str, replacement: str | None) -> None:
+    p = ws / "profile.md"
+    lines = p.read_text(encoding="utf-8").splitlines()
+    out = []
+    prefix = f"- **{label}:**"
+    for line in lines:
+        if line.startswith(prefix):
+            if replacement is not None:
+                out.append(f"{prefix} {replacement}")
+        else:
+            out.append(line)
+    p.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _set_posting_url(ws: pathlib.Path, url: str, *, screening_questions: list[str] | None = None) -> None:
+    p = ws / "postings" / f"{SLUG}.md"
+    sq_lines = ["screening_questions: []"]
+    if screening_questions:
+        sq_lines = ["screening_questions:"] + [f"  - {json.dumps(q)}" for q in screening_questions]
+    text = "\n".join([
+        "---",
+        "source: generic",
+        f"url: {json.dumps(url) if url else ''}",
+        f"company: {COMPANY}",
+        f"title: {ROLE}",
+        "fetched: 2026-08-24",
+        *sq_lines,
+        "---",
+        "",
+        "## Description",
+        "",
+        "Backend engineering role.",
+        "",
+    ])
+    p.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch):
+    shutil.copytree(APPLY_WS, tmp_path, dirs_exist_ok=True)
+    monkeypatch.setenv("JOB_HUNT_DIR", str(tmp_path))
+    monkeypatch.delenv("JH_PERSON", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    return tmp_path
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://www.linkedin.com/jobs/view/4455634411/", ["platform: linkedin", "ceiling: auto", "terms: bans-automation"]),
+    ("https://my.jobstreet.com/job/94655291", ["platform: jobstreet", "ceiling: auto", "terms: bans-automation"]),
+    ("https://www.indeed.com/viewjob?jk=abc123", ["platform: indeed", "ceiling: manual"]),
+    ("https://www.mycareersfuture.gov.sg/job/engineering/se-74c51e4e07647ca4c27451ce89742e14", ["platform: mycareersfuture", "ceiling: manual"]),
+    ("https://boards.greenhouse.io/acme/jobs/123", ["platform: greenhouse", "ceiling: auto"]),
+    ("https://jobs.lever.co/acme/abc-123", ["platform: lever", "ceiling: auto"]),
+    ("https://jobs.ashbyhq.com/acme/abc-123", ["platform: ashby", "ceiling: auto"]),
+    ("https://apply.workable.com/acme/j/ABC123/", ["platform: workable", "ceiling: auto"]),
+    ("https://unknown.example.com/jobs/1", ["platform: unknown", "ceiling: manual"]),
+])
+def test_detect_rows_1_to_3(capsys, url, expected):
+    code, out = _run(capsys, "detect", url)
+    assert code == 0
+    lines = out.splitlines()
+    for line in expected:
+        assert line in lines
+
+
+def test_detect_cli_subprocess(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k not in {"JOB_HUNT_DIR", "JH_PERSON", "CLAUDE_CODE_SESSION_ID"}}
+    r = subprocess.run(
+        [sys.executable, str(SCRIPTS / "apply.py"), "detect", "https://my.jobstreet.com/job/1"],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r.returncode == 0
+    assert "platform: jobstreet" in r.stdout
+    assert "ceiling: auto" in r.stdout
+    assert "terms: bans-automation" in r.stdout
+
+
+def test_row_1b_bans_automation_without_acceptance_refuses(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "jobstreet", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://my.jobstreet.com/job/94655291")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill")
+    _set_profile_field(ws, "Boards accepted despite their terms", None)
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert "jobstreet" in out.lower()
+    assert "Boards accepted despite their terms" in out
+
+
+def test_row_1c_bans_automation_with_older_terms_date_refuses(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "jobstreet", verified_on="2026-12-02", terms_date="2026-12-02")
+    _set_posting_url(ws, "https://my.jobstreet.com/job/94655291")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill")
+    _set_profile_field(ws, "Boards accepted despite their terms", "jobstreet (2026-11-01)")
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert "jobstreet" in out.lower()
+    assert "terms changed" in out.lower()
+    assert "Boards accepted despite their terms" in out
+
+    _set_profile_field(ws, "Boards accepted despite their terms", "jobstreet (2026-12-02)")
+    code, out2 = _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert code == 0, out2
+
+
+def test_row_4_missing_apply_modes_allowed_refuses_fill(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "unknown", verified_on="2026-12-02")
+    _set_profile_field(ws, "Apply modes allowed", None)
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert "Apply modes allowed" in out
+
+
+def test_row_5_applied_pipeline_row_refuses_start(ws, capsys):
+    out = _run_refusal(ws, capsys, "start", "Lumen Logistics", "--today", TODAY)
+    assert "applied" in out
+    assert not (ws / "applications" / "lumen-logistics-backend-engineer-python").exists()
+
+
+def test_row_6_open_attempt_refuses_second_start(ws, capsys):
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "open attempt" in out.lower()
+
+
+def test_row_7_check_refuses_needs_input_row(ws, capsys):
+    _set_posting_url(
+        ws,
+        "https://careers.harbourpayments.example/jobs/senior-backend-engineer",
+        screening_questions=["Describe a distributed system you scaled"],
+    )
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    sq_row = next(r for r in rows if r["Question as the form shows it"] == "Describe a distributed system you scaled")
+    assert sq_row["Status"] == "needs-input"
+    assert sq_row["Answer"] == ""
+    assert sq_row["Source"] == ""
+
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Describe a distributed system you scaled" in out
+
+
+@pytest.mark.parametrize("bad_source", [
+    "internet",
+    "profile §99",
+    "answers: Nonexistent heading",
+    "postings/harbour-payments-senior-backend-engineer.md",
+    "../outside.md",
+])
+def test_row_8_and_postings_source_fail_check(ws, capsys, bad_source):
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    text = packet.read_text(encoding="utf-8")
+    packet.write_text(text.replace("| profile §1 | ready |", f"| {bad_source} | ready |", 1), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Full name" in out
+
+
+def test_check_accepts_workspace_file_outside_postings(ws, capsys):
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    text = packet.read_text(encoding="utf-8")
+    packet.write_text(text.replace("| profile §1 | ready |", "| dossiers/harbour-payments.md | ready |", 1), encoding="utf-8")
+    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2
+
+
+@pytest.mark.parametrize("mutation, expected_frag", [
+    (lambda text: text.replace("| Arif Rahman | profile §1 | ready |", "|  | profile §1 | ready |", 1), "Full name"),
+    (lambda text: text.replace("| answers: Standing form answers | standing |", "| answers: Work authorization | standing |", 1), "standing"),
+    (lambda text: text + "| 99 | OTP code | text | 123456 | | person-only |\n", "person-only"),
+])
+def test_check_enforces_row_invariants(ws, capsys, mutation, expected_frag):
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(mutation(packet.read_text(encoding="utf-8")), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert expected_frag in out
+
+
+def test_check_verifies_resume_sha256(ws, capsys):
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    (ws / "resumes" / "harbour-backend-v1.docx").write_bytes(b"tampered")
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "resume_sha256" in out
+
+
+def _start_auto_ready(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "filling", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "ready", COMPANY, "--role", ROLE)[0] == 0
+
+
+def test_row_9_submitting_refuses_second_submitting(ws, capsys, monkeypatch):
+    _start_auto_ready(ws, capsys, monkeypatch)
+    assert _run(capsys, "event", "submitting", COMPANY, "--role", ROLE)[0] == 0
+    out = _run_refusal(ws, capsys, "event", "submitting", COMPANY, "--role", ROLE)
+    assert "submitting" in out
+
+
+def test_row_10_forbidden_transition_filling_to_sent_refuses(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "filling", COMPANY, "--role", ROLE)[0] == 0
+    out = _run_refusal(ws, capsys, "event", "sent", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "not allowed" in out
+
+
+def test_row_11b_packet_edited_after_approve_refuses_filling_and_submitting(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(packet.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    out_status = _run(capsys, "status", COMPANY, "--role", ROLE)[1]
+    assert "not matching" in out_status
+
+    out_fill = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "packet changed, approve again" in out_fill
+
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "filling", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "ready", COMPANY, "--role", ROLE)[0] == 0
+
+    packet.write_text(packet.read_text(encoding="utf-8").replace("Arif Rahman", "Arif R."), encoding="utf-8")
+    out_sub = _run_refusal(ws, capsys, "event", "submitting", COMPANY, "--role", ROLE)
+    assert "packet changed, approve again" in out_sub
+
+
+def test_profile_without_contact_line_leaves_email_and_phone_needs_input(ws, capsys):
+    _set_profile_field(ws, "Contact (phone, email)", None)
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0, out
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    by_q = {r["Question as the form shows it"]: r for r in rows}
+    assert by_q["Full name"]["Status"] == "ready"
+    assert by_q["Email"]["Status"] == "needs-input" and by_q["Email"]["Answer"] == ""
+    assert by_q["Phone"]["Status"] == "needs-input" and by_q["Phone"]["Answer"] == ""
+
+
+def test_empty_slug_is_refused(ws, capsys):
+    pipe = ws / "pipeline.md"
+    cols, rows = read_table(pipe.read_text(encoding="utf-8"))
+    rows.append(dict(rows[0], Company="🚀", Role="✨"))
+    from _common import write_table
+    pipe.write_text(write_table(pipe.read_text(encoding="utf-8"), cols, rows), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "start", "🚀", "--role", "✨", "--today", TODAY)
+    assert "empty slug" in out
+    assert not (ws / "applications" / "interview").exists()
+
+
+def test_start_after_stopped_rebuilds_packet(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(packet.read_text(encoding="utf-8").replace("Arif Rahman", "OLD EDITED"), encoding="utf-8")
+    assert _run(capsys, "event", "handed_over", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "stopped", COMPANY, "--role", ROLE, "--note", "changed mind")[0] == 0
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    rebuilt = packet.read_text(encoding="utf-8")
+    assert "OLD EDITED" not in rebuilt
+    assert "Arif Rahman" in rebuilt
+    assert "approval: none" in _run(capsys, "status", COMPANY, "--role", ROLE)[1]
+
+
+def test_submitting_to_stopped_requires_note(ws, capsys, monkeypatch):
+    _start_auto_ready(ws, capsys, monkeypatch)
+    assert _run(capsys, "event", "submitting", COMPANY, "--role", ROLE)[0] == 0
+    out = _run_refusal(ws, capsys, "event", "stopped", COMPANY, "--role", ROLE)
+    assert "--note" in out
+    code, _ = _run(capsys, "event", "stopped", COMPANY, "--role", ROLE, "--note", "person confirmed nothing was sent")
+    assert code == 0
+
+
+def test_event_sent_moves_pipeline_row_to_applied_via_tracker(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    assert _run(capsys, "event", "handed_over", COMPANY, "--role", ROLE)[0] == 0
+    code, out = _run(capsys, "event", "sent", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    assert f"updated: {COMPANY} — {ROLE} · applied" in out
+    _, rows = read_table((ws / "pipeline.md").read_text(encoding="utf-8"))
+    row = next(r for r in rows if r["Company"] == COMPANY)
+    assert row["Stage"] == "applied"
+    assert row["Applied"] == TODAY
+    assert "sent: manual via unknown" in row["Notes"]
+
+
+def test_weekly_cap_checks_and_missing_cap_note(ws, capsys):
+    _set_profile_field(ws, "Weekly application cap", "1 targeted application")
+    pipe = ws / "pipeline.md"
+    cols, rows = read_table(pipe.read_text(encoding="utf-8"))
+    rows[1]["Applied"] = "2026-09-29"
+    from _common import write_table
+    pipe.write_text(write_table(pipe.read_text(encoding="utf-8"), cols, rows), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "weekly application cap" in out.lower()
+
+    _set_profile_field(ws, "Weekly application cap", "(scales with your hours)")
+    code, out2 = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    assert "skipping cap check" in out2
+
+
+def test_start_refuses_missing_posting_url_or_resume(ws, capsys):
+    _set_posting_url(ws, "")
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "url" in out.lower()
+
+    _set_posting_url(ws, "https://careers.harbourpayments.example/jobs/senior-backend-engineer")
+    (ws / "resumes" / "harbour-backend-v1.docx").unlink()
+    out2 = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "resume" in out2.lower()
+
+
+def test_letter_is_included_in_packet_when_present(ws, capsys):
+    (ws / "letters").mkdir(exist_ok=True)
+    letter = ws / "letters" / f"{SLUG}-v1.md"
+    letter.write_text("Dear hiring team,\n", encoding="utf-8")
+    code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    assert any(r["Question as the form shows it"] == "Cover letter" and r["Answer"] == f"letters/{SLUG}-v1.md" for r in rows)
+
+
+def test_approve_refuses_when_check_fails_and_event_filling_requires_approval(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(
+        ws,
+        "https://boards.greenhouse.io/harbourpayments/jobs/4012345",
+        screening_questions=["Describe a distributed system you scaled"],
+    )
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    out_app = _run_refusal(ws, capsys, "approve", COMPANY, "--role", ROLE)
+    assert "needs-input" in out_app
+    out_fill = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "no approval record" in out_fill
+
+
+def test_auto_mode_submitted_to_sent_and_unconfirmed(ws, capsys, monkeypatch):
+    _start_auto_ready(ws, capsys, monkeypatch)
+    assert _run(capsys, "event", "submitting", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "submitted", COMPANY, "--role", ROLE)[0] == 0
+    code, out = _run(capsys, "event", "sent", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0
+    assert f"updated: {COMPANY} — {ROLE} · applied" in out
+    assert "state: sent" in _run(capsys, "status", COMPANY, "--role", ROLE)[1]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_writes_into_person_workspace(tmp_path):
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    home.mkdir()
+    shutil.copytree(ROOT / "skills" / "job-hunting", repo / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    drop = {"JOB_HUNT_DIR", "JH_PERSON", "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update({"HOME": str(home), "USERPROFILE": str(home)})
+    subprocess.run([sys.executable, str(scripts / "people.py"), "add", "Alice"],
+                   cwd=repo, env=env, check=True, capture_output=True, text=True)
+    shutil.copytree(APPLY_WS, repo / "people" / "alice", dirs_exist_ok=True)
+    r = subprocess.run(
+        [sys.executable, str(scripts / "apply.py"), "start", COMPANY, "--role", ROLE, "--today", TODAY],
+        cwd=repo, env={**env, "JH_PERSON": "alice"}, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (repo / "people" / "alice" / "applications" / SLUG / "packet.md").is_file()
+    assert (repo / "people" / "alice" / "applications" / SLUG / "attempt.json").is_file()
