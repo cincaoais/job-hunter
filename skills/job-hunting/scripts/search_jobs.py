@@ -516,13 +516,16 @@ def _title_match_line(shown: int, total: int, neighbours: int, limit: int | None
 
 
 def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
-                    seen_before: int = 0, neighbours: int = 0, limit: int | None = None) -> str:
+                    seen_before: int = 0, neighbours: int = 0, limit: int | None = None,
+                    days: int | None = None) -> str:
     knocked = list(knocked or [])
     count = len(jobs)
     noun = "posting" if count == 1 else "postings"
     headline = f"{count} new {noun}" if count else "0 new since last run"
     tail = f"{len(knocked)} knocked out, {seen_before} seen before"
-    out = [f"## {headline} ({tail})", ""]
+    window = (" · last day" if days == 1
+              else f" · last {days} days" if days else "")
+    out = [f"## {headline} ({tail}){window}", ""]
     if jobs:
         shown = jobs[:limit] if limit else jobs
         out += [_table(shown), ""]
@@ -563,7 +566,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keywords", help="comma-separated title variants (overrides profile)")
     p.add_argument("--location", help="city or state to search in")
     p.add_argument("--country", choices=["MY", "SG", "my", "sg"], help="job market")
-    p.add_argument("--days", type=int, help="only postings this fresh")
+    p.add_argument("--days", type=int, default=30, help="only postings this fresh (default 30)")
     p.add_argument("--salary-min", type=int, dest="salary_min",
                    help="monthly salary floor, in the market's currency")
     p.add_argument("--sources", help=f"comma-separated: {','.join(SOURCE_PRIORITY)}")
@@ -637,7 +640,8 @@ def main(argv=None) -> int:
         print(render_markdown(result["new"], result["knocked_out"],
                               sources=result["sources"],
                               seen_before=result["seen_before"],
-                              neighbours=result["neighbours"], limit=limit), end="")
+                              neighbours=result["neighbours"], limit=limit,
+                              days=criteria["days"]), end="")
 
     updated = result["seen"]
     if limit and len(result["new"]) > limit:

@@ -25,8 +25,9 @@ Work down this ladder and state the rung in the first line of the shortlist
 
    Flags: `--keywords --location --country MY|SG --days --salary-min
    --sources --pages --limit N --all --no-seen --json`. Defaults come from
-   the profile; flags override; `--limit` caps the table, not the JSON. A
-   second run the same day prints `0 new since last run` — add `--all`.
+   the profile; `--days` defaults to 30; flags override; `--limit` caps the
+   table, not the JSON. A second run the same day prints `0 new since last
+   run` — add `--all`.
 2. **Scoped web search** — `site:my.jobstreet.com <role> <city>`,
    `site:sg.jobstreet.com …`, `site:mycareersfuture.gov.sg …`,
    `site:linkedin.com/jobs …`, plus the niche boards in `markets/<cc>.md` §1
@@ -52,7 +53,8 @@ Never answer from memory: listings and salaries change daily.
 `search_jobs.py --markdown` prints:
 
 - `## N new postings (M knocked out, S seen before)`; one result prints
-  `## 1 new posting`, none prints `## 0 new since last run`, same tail
+  `## 1 new posting`, none prints `## 0 new since last run`, same tail, and
+  the window follows as ` · last 30 days` (` · last day` for one day)
 - the main table `# | Posted | Source | Company | Role | Location / mode |
   Salary | Link` — on-role titles first, neighbours after; in each, fresh
   first, then salary, then board priority, never fit: §6 adds the fit columns.
@@ -85,9 +87,10 @@ Never answer from memory: listings and salaries change daily.
 
 ## 3. Freshness and cadence
 
-- Daily: `--days 2`. Weekly sweep: `--days 7`. Postings under 48 hours old
-  go first; anything older than 30 days is a repost until proven otherwise
-  (this tool's rules of thumb, not measured data).
+- Daily: `--days 2`. Weekly sweep: `--days 7`. The default window is 30
+  days; postings under 48 hours old go first; anything older than 30 days is
+  a repost until proven otherwise (this tool's rules of thumb, not measured
+  data).
 - Optional: a recurring digest with Claude Code's
   `/loop 1d /job-hunter:search` or a `/schedule` routine; each run shows
   only what is new since the last.
