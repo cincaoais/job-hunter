@@ -543,65 +543,63 @@ def test_cli_pdf_uses_the_first_backend_that_launches_and_closes_it(
 
 
 class _PagedPage(_FakePage):
-    def __init__(self, pages_at, printed):
-        self.pages_at, self.printed = pages_at, printed
+    def __init__(self, pages, calls):
+        self.pages, self.calls = pages, calls
 
-    def pdf(self, path=None, scale=1, **kw):
-        self.printed.append(scale)
-        pathlib.Path(path).write_bytes(b"%PDF-1.4\n" + b"<< /Type /Page >>\n" * self.pages_at.get(scale, 2))
+    def pdf(self, path=None, **kw):
+        self.calls.append(dict(kw))
+        pathlib.Path(path).write_bytes(b"%PDF-1.4\n" + b"<< /Type /Page >>\n" * self.pages)
 
 
-@pytest.mark.parametrize("template", [*TEMPLATES, None], ids=[*TEMPLATES, "default"])
-def test_every_template_prints_its_smallest_text_at_nine_points_or_more(template):
-    name = template or br.DEFAULT_TEMPLATE
+def _root_vars(css):
+    block = re.search(r":root\s*\{([^}]*)\}", css, re.S)
+    return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;}]+)", block.group(1))) if block else {}
+
+
+def _pt_size(value, root, depth=0):
+    value = value.strip()
+    if depth > 8:
+        return None
+    m = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)", value, re.S)
+    if m:
+        raw = root.get(m.group(1)) or m.group(2)
+        return _pt_size(raw, root, depth + 1) if raw else None
+    m = re.fullmatch(r"([0-9]*\.?[0-9]+)\s*(pt|em|%)", value)
+    if not m:
+        return None
+    n = float(m.group(1))
+    if m.group(2) == "pt":
+        return n
+    body = float(_pt_size(root.get("--body", "10pt"), root, depth + 1) or 10.0)
+    return n / 100 * body if m.group(2) == "%" else n * body
+
+
+def _template_smallest_pt(name):
     css = (br.TEMPLATE_DIR / f"{name}.html").read_text(encoding="utf-8")
-    smallest = br.smallest_font_pt(css)
-    allowed = br.print_scales(smallest)
-    floor_scale = min(allowed) if allowed else 1.0
-    assert smallest * floor_scale >= br.MIN_PRINT_PT - 1e-9
+    root = _root_vars(css)
+    sizes = [pt for raw in re.findall(r"font-size\s*:\s*([^;}]+)", css)
+             if (pt := _pt_size(raw, root)) is not None]
+    return min(sizes)
 
 
-@pytest.fixture
-def roomier_template_dir(tmp_path, monkeypatch):
-    target = tmp_path / "templates"
-    target.mkdir()
-    for name in TEMPLATES:
-        html = (br.TEMPLATE_DIR / f"{name}.html").read_text(encoding="utf-8")
-        html = re.sub(r"([0-9]*\.?[0-9]+)pt", lambda m: f"{float(m.group(1)) + 2:g}pt", html)
-        (target / f"{name}.html").write_text(html, encoding="utf-8")
-    monkeypatch.setattr(br, "TEMPLATE_DIR", target)
-    return target
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_every_template_prints_its_smallest_text_at_nine_points_or_more(template):
+    assert _template_smallest_pt(template) >= 9
 
 
-@pytest.mark.parametrize("pages_at, line, note", [
-    ({1: 1}, "PDF: 1 page(s)", None),
-    ({1: 2, 0.97: 2, 0.94: 1}, "PDF: 1 page(s)", "printed at 94%"),
-    ({1: 3, 0.97: 3, 0.94: 2, 0.92: 1}, "PDF: 2 page(s)", "printed at 94%"),
-    ({1: 2}, "PDF: 2 page(s)", None),
-])
-def test_cli_pdf_shrinks_a_spilling_resume_and_prints_the_page_count(
-        md_copy, monkeypatch, capsys, roomier_template_dir, pages_at, line, note):
-    scales = []
+@pytest.mark.parametrize("pages, line", [(1, "PDF: 1 page(s)"), (2, "PDF: 2 page(s)")])
+def test_cli_pdf_prints_once_at_full_size_and_reports_the_page_count(
+        md_copy, monkeypatch, capsys, pages, line):
+    calls = []
     mods = _fake_modules([], playwright_ok=True)
     monkeypatch.setattr(br, "optional_import", lambda name: mods.get(name))
-    monkeypatch.setattr(_FakeBrowser, "new_page", lambda self: _PagedPage(pages_at, scales))
+    monkeypatch.setattr(_FakeBrowser, "new_page", lambda self: _PagedPage(pages, calls))
     assert br.main([str(md_copy), "--pdf"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert min(scales) >= 0.9
-    assert out[1] == line
-    assert (out[2:] and note in out[2]) if note else len(out) == 2
-    assert md_copy.with_suffix(".pdf").read_bytes().count(b"/Type /Page") == int(line.split()[1])
-
-
-def test_cli_pdf_will_not_shrink_below_the_nine_point_floor(md_copy, monkeypatch, capsys):
-    scales = []
-    mods = _fake_modules([], playwright_ok=True)
-    monkeypatch.setattr(br, "optional_import", lambda name: mods.get(name))
-    monkeypatch.setattr(_FakeBrowser, "new_page", lambda self: _PagedPage({1: 2}, scales))
-    assert br.main([str(md_copy), "--pdf"]) == 0
-    out = capsys.readouterr().out.splitlines()
-    assert scales == [1.0]
-    assert out == [str(md_copy.with_suffix(".pdf")), "PDF: 2 page(s)"]
+    assert len(calls) == 1 and "scale" not in calls[0]
+    assert out == [str(md_copy.with_suffix(".pdf")), line]
+    assert "printed at" not in "\n".join(out)
+    assert md_copy.with_suffix(".pdf").read_bytes().count(b"/Type /Page") == pages
 
 
 PRINT_RULES = {
