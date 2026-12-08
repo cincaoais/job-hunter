@@ -1,6 +1,6 @@
 ## Setup
 
-_Mode, length, language, and whether AI tools are allowed in the real round._
+_Mode, length, language, and which tools and references, AI included, are allowed in the real round._
 
 ## Scores
 
