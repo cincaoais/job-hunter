@@ -97,7 +97,10 @@ suggest a qualified professional (SKILL.md).
 ## 6. Statutory floors
 
 Purpose: recognize a below-floor offer or an illegal clause on sight. The
-Employment Act covers all employees since the 2022 amendments.
+Employment Act 1955 covers all employees in Peninsular Malaysia (and
+Labuan under P.U. (A) 400/2000) since the 2022 amendments (Act 265
+s.1(2)); Sabah and Sarawak are under their own Labour Ordinances
+(Cap. 67, Cap. 76).
 
 | Floor (Employment Act 1955, as amended 2022; the minimum wage has its own order) | Number |
 |---|---|
@@ -105,7 +108,7 @@ Employment Act covers all employees since the 2022 amendments.
 | Normal working hours | Max 45 h/week; OT paid ≥1.5× weekday (higher on rest days / public holidays) — OT provisions cover wages ≤ RM4,000 |
 | Annual leave | 8 / 12 / 16 days (tenure <2 / 2 to <5 / ≥5 years) |
 | Sick leave | 14 / 18 / 22 days by same tenure, + 60 days hospitalization |
-| Public holidays | 11 gazetted minimum |
+| Public holidays | 11 gazetted minimum (EA 1955) |
 | Maternity / paternity | 98 days / 7 days (married fathers) |
 | Written contract | Required for employment beyond one month |
 
@@ -123,7 +126,7 @@ penalty; "basic" below minimum wage padded with commission; upfront
 payment for uniform, kit, or "training" (scam-adjacent); no written
 contract offered; EPF/SOCSO missing from the payslip.
 
-**Sources (as of 2026-12)**: Employment Act 1955 [Act 265] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf); Minimum Wages Order 2024 [P.U. (A) 376/2024] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/2541500/PUA%20376.pdf); EPF Act 1991 [Act 452] (https://lom.agc.gov.my/ilims/upload/portal/akta/LOM/EN/Act%20452.pdf), P.U. (A) 218/2022 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/1735922/PUA%20218.pdf), Act A1760 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2844030_BI/Act%20A1760-%20EMPLOYEES%20PROVIDED%20FUND%20%28AMENDMENT%29%20ACT%202025.pdf), and P.U. (A) 347/2025 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/3102891/PUA347_2025.pdf); Employees' Social Security Act 1969 [Act 4] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1703093_BI/Act%204%20Muktamad%20as%20at%201%20July%202021.pdf; RM6,000 ceiling under Act A1724 in https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BM/Akta%204%20(Dalam%20talian%202026).pdf); Employment Insurance System Act 2017 [Act 800] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1742141_BI/Act%20800%20FINAL.pdf; RM6,000 ceiling under Act A1725, https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2368216_BI/Act%20A1725.pdf); Gig Workers Act 2025 [Act 872] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3272166_BI/Act%20872%20-%20GIG%20WORKERS%20ACT%202025.pdf).
+**Sources (as of 2026-12)**: Employment Act 1955 [Act 265] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf); Minimum Wages Order 2024 [P.U. (A) 376/2024] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/2541500/PUA%20376.pdf); EPF Act 1991 [Act 452] (https://lom.agc.gov.my/ilims/upload/portal/akta/LOM/EN/Act%20452.pdf), P.U. (A) 218/2022 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/1735922/PUA%20218.pdf), Act A1760 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2844030_BI/Act%20A1760-%20EMPLOYEES%20PROVIDED%20FUND%20%28AMENDMENT%29%20ACT%202025.pdf), and P.U. (B) 354/2025 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/3078035/PUB354_2025.pdf); Employees' Social Security Act 1969 [Act 4] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1703093_BI/Act%204%20Muktamad%20as%20at%201%20July%202021.pdf; RM6,000 ceiling under Act A1724 in https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BM/Akta%204%20(Dalam%20talian%202026).pdf); Employment Insurance System Act 2017 [Act 800] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1742141_BI/Act%20800%20FINAL.pdf; RM6,000 ceiling under Act A1725, https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2368216_BI/Act%20A1725.pdf); Gig Workers Act 2025 [Act 872] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3272166_BI/Act%20872%20-%20GIG%20WORKERS%20ACT%202025.pdf).
 
 ## 7. Probation & notice
 
