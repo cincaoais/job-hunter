@@ -1,5 +1,5 @@
 import pytest
-import io, json as json_mod, sys, pathlib, os, urllib.error
+import io, json as json_mod, sys, pathlib, os, shutil, subprocess, urllib.error
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import _common as c
@@ -363,3 +363,187 @@ def test_resolve_input_names_both_places_when_neither_has_the_file(folders):
 ])
 def test_title_variants_drop_bracketed_notes_before_splitting(line, variants):
     assert c.title_variants(line) == variants
+
+
+def _clean_env(home: pathlib.Path, **extra) -> dict[str, str]:
+    drop = {"JOB_HUNT_DIR", "JH_PERSON", "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update({"HOME": str(home), "USERPROFILE": str(home)})
+    env.update(extra)
+    return env
+
+
+def _snapshot(root: pathlib.Path) -> dict[pathlib.Path, bytes | None]:
+    snap = {}
+    for p in sorted(root.rglob("*")):
+        if ".git" in p.parts or "__pycache__" in p.parts:
+            continue
+        snap[p] = p.read_bytes() if p.is_file() else None
+    return snap
+
+
+def _make_shared_repo(tmp_path: pathlib.Path, slugs: tuple[str, ...] = ("alice", "bob")):
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    home.mkdir()
+    src_skill = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting"
+    shutil.copytree(src_skill, repo / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    env = _clean_env(home)
+    for slug in slugs:
+        subprocess.run([sys.executable, str(scripts / "people.py"), "add", slug],
+                       cwd=repo, env=env, check=True, capture_output=True, text=True)
+    return repo, scripts, home
+
+
+def test_single_mode_when_no_people_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(c, "_REPO_ROOT", tmp_path)
+    assert c.people_root() is None
+    assert c.person_dir("alice") is None
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_plugin_inside_another_git_repo_does_not_enable_shared_mode(tmp_path):
+    dotfiles = tmp_path / "dotfiles"
+    home = tmp_path / "home"
+    home.mkdir()
+    plugin = dotfiles / ".claude" / "plugin"
+    src_skill = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting"
+    shutil.copytree(src_skill, plugin / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (dotfiles / "people" / "alice").mkdir(parents=True)
+    subprocess.run(["git", "init"], cwd=dotfiles, check=True, capture_output=True)
+    scripts = plugin / "skills" / "job-hunting" / "scripts"
+    r = subprocess.run([sys.executable, str(scripts / "workspace.py"), "where"],
+                       cwd=tmp_path, env=_clean_env(home), capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0
+    assert pathlib.Path(r.stdout.strip()).resolve() == (home / "job-hunt").resolve()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_job_hunt_dir_wins_without_calling_git(tmp_path, monkeypatch):
+    repo, _, _ = _make_shared_repo(tmp_path, ("alice",))
+    monkeypatch.setattr(c, "_REPO_ROOT", repo)
+    override = tmp_path / "custom"
+    monkeypatch.setenv("JOB_HUNT_DIR", str(override))
+    monkeypatch.setattr(c.subprocess, "run", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("git called")))
+    assert c.workspace_dir() == override
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_without_person_exits_2_and_writes_nothing(tmp_path):
+    repo, scripts, home = _make_shared_repo(tmp_path, ("alice", "bob"))
+    before = _snapshot(repo)
+    r = subprocess.run([sys.executable, str(scripts / "tracker.py"), "today"],
+                       cwd=repo, env=_clean_env(home), capture_output=True, text=True, encoding="utf-8")
+    out = r.stdout + r.stderr
+    assert r.returncode == 2
+    assert "alice" in out and "bob" in out
+    assert "no person selected: ask who this session is for" in out
+    assert _snapshot(repo) == before
+    assert not (home / "job-hunt").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_keeps_two_people_separate(tmp_path):
+    repo, scripts, home = _make_shared_repo(tmp_path, ("alice", "bob"))
+    for person, company, role, due in (
+        ("alice", "Acme", "Engineer", "2026-12-05"),
+        ("bob", "Bolt", "Accountant", "2026-12-06"),
+    ):
+        r = subprocess.run(
+            [sys.executable, str(scripts / "tracker.py"), "add", "--company", company,
+             "--role", role, "--source", "JobStreet", "--channel", "cold",
+             "--stage", "saved", "--next", "Tailor resume", "--due", due],
+            cwd=repo, env=_clean_env(home, JH_PERSON=person),
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        assert r.returncode == 0, r.stderr
+    alice_pipe = (repo / "people" / "alice" / "pipeline.md").read_text(encoding="utf-8")
+    bob_pipe = (repo / "people" / "bob" / "pipeline.md").read_text(encoding="utf-8")
+    assert "Acme" in alice_pipe and "Bolt" not in alice_pipe
+    assert "Bolt" in bob_pipe and "Acme" not in bob_pipe
+    assert not (home / "job-hunt").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("person", ["carol", "../bob", ".sessions"])
+def test_shared_mode_unknown_or_invalid_person_exits_2_and_writes_nothing(tmp_path, person):
+    repo, scripts, home = _make_shared_repo(tmp_path, ("alice", "bob"))
+    before = _snapshot(repo)
+    r = subprocess.run([sys.executable, str(scripts / "tracker.py"), "today"],
+                       cwd=repo, env=_clean_env(home, JH_PERSON=person),
+                       capture_output=True, text=True, encoding="utf-8")
+    out = r.stdout + r.stderr
+    assert r.returncode == 2
+    assert "no person selected: ask who this session is for" in out
+    assert not (repo / "people" / "carol").exists()
+    assert _snapshot(repo) == before
+    assert not (home / "job-hunt").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_uses_session_binding_when_jh_person_is_unset(tmp_path):
+    repo, scripts, home = _make_shared_repo(tmp_path, ("alice", "bob"))
+    subprocess.run([sys.executable, str(scripts / "people.py"), "use", "alice", "--session", "sess-1"],
+                   cwd=repo, env=_clean_env(home), check=True, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(scripts / "workspace.py"), "where"],
+                       cwd=repo, env=_clean_env(home, CLAUDE_CODE_SESSION_ID="sess-1"),
+                       capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0
+    assert pathlib.Path(r.stdout.strip()).resolve() == (repo / "people" / "alice").resolve()
+    r2 = subprocess.run([sys.executable, str(scripts / "workspace.py"), "where"],
+                        cwd=repo, env=_clean_env(home, CLAUDE_CODE_SESSION_ID="sess-1", JH_PERSON="bob"),
+                        capture_output=True, text=True, encoding="utf-8")
+    assert r2.returncode == 0
+    assert pathlib.Path(r2.stdout.strip()).resolve() == (repo / "people" / "bob").resolve()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("folder", ["café_repo", "丁_repo"])
+def test_non_ascii_repo_path_works_under_locale_encoding(tmp_path, folder):
+    repo = tmp_path / folder
+    home = tmp_path / "home"
+    home.mkdir()
+    src_skill = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting"
+    shutil.copytree(src_skill, repo / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    r_single = subprocess.run(
+        [sys.executable, str(scripts / "workspace.py"), "where"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert r_single.returncode == 0, r_single.stderr
+    assert pathlib.Path(r_single.stdout.strip()).resolve() == (home / "job-hunt").resolve()
+
+    subprocess.run(
+        [sys.executable, str(scripts / "people.py"), "add", "Alice"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    r_shared = subprocess.run(
+        [sys.executable, str(scripts / "workspace.py"), "where"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert r_shared.returncode == 2
+    assert "no person selected: ask who this session is for" in (r_shared.stdout + r_shared.stderr)
+    assert not (home / "job-hunt").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows \\\\?\\ path check")
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_extended_length_path_counts_as_same_checkout(tmp_path, monkeypatch):
+    repo, _, _ = _make_shared_repo(tmp_path, ("alice",))
+    ext_repo = pathlib.Path("\\\\?\\" + str(repo.resolve()))
+    monkeypatch.setattr(c, "_REPO_ROOT", ext_repo)
+    root = c.people_root()
+    assert root is not None
+    assert os.path.samefile(root, repo / "people")
+    alice = c.person_dir("alice")
+    assert alice is not None
+    assert os.path.samefile(alice, repo / "people" / "alice")

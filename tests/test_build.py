@@ -91,3 +91,33 @@ def test_versions_agree():
     m = re.search(r'^\s+version:\s*"([^"]+)"', text, re.M)
     assert m, "metadata.version missing from skills/job-hunting/SKILL.md"
     assert plugin["version"] == entry["version"] == m.group(1)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_check_fails_when_people_is_tracked(tmp_path, monkeypatch, capsys):
+    (tmp_path / "skills").mkdir()
+    _make_skill_with_n_lines(tmp_path / "skills", "alpha", 10)
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    p = tmp_path / "people" / "alice" / "profile.md"
+    p.parent.mkdir(parents=True)
+    p.write_text("# Alice\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-f", "people/alice/profile.md"], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "SKILLS", tmp_path / "skills")
+    assert build.main(["--check"]) == 1
+    assert "people/" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_check_passes_when_people_is_gitignored(tmp_path, monkeypatch, capsys):
+    (tmp_path / "skills").mkdir()
+    _make_skill_with_n_lines(tmp_path / "skills", "alpha", 10)
+    (tmp_path / ".gitignore").write_text("people/\n", encoding="utf-8")
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    p = tmp_path / "people" / "alice" / "profile.md"
+    p.parent.mkdir(parents=True)
+    p.write_text("# Alice\n", encoding="utf-8")
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    monkeypatch.setattr(build, "SKILLS", tmp_path / "skills")
+    assert build.main(["--check"]) == 0
+    assert "OK: 1 skills pass checks" in capsys.readouterr().out

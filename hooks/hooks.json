@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -d \"${CLAUDE_PLUGIN_ROOT}/people\" ] || [ -f \"${CLAUDE_PLUGIN_ROOT}/.git\" ] || exit 0; sh \"${CLAUDE_PLUGIN_ROOT}/skills/job-hunting/scripts/jh\" session_hook.py start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -d \"${CLAUDE_PLUGIN_ROOT}/people\" ] || [ -f \"${CLAUDE_PLUGIN_ROOT}/.git\" ] || exit 0; sh \"${CLAUDE_PLUGIN_ROOT}/skills/job-hunting/scripts/jh\" session_hook.py guard"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -6,7 +6,7 @@
 Works on macOS, Linux and Windows (python build.py).
 """
 from __future__ import annotations
-import argparse, re, sys
+import argparse, re, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -54,11 +54,20 @@ def check_skill(skill_dir: Path) -> list[str]:
         problems.append(f"{p}: CRLF line endings")
     return problems
 
+def check_tracked_people(root: Path) -> list[str]:
+    if shutil.which("git") is None:
+        return []
+    r = subprocess.run(["git", "ls-files", "people"], cwd=root, capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        return [f"tracked files under people/: {', '.join(r.stdout.strip().splitlines())}"]
+    return []
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="validate SKILL.md files (the default action)")
     ap.parse_args(argv)
     problems = [p for d in sorted(SKILLS.iterdir()) if d.is_dir() for p in check_skill(d)]
+    problems.extend(check_tracked_people(ROOT))
     for p in problems:
         print("PROBLEM:", p)
     if problems:

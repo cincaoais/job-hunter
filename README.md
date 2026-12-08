@@ -34,6 +34,18 @@ The repository is private, so `git` needs read access with your stored GitHub cr
 
 Anything else, ask in plain English. The first `/job-hunter:today` offers to create the workspace.
 
+## Shared clone
+
+Run job-hunter for yourself and friends from one clone:
+
+```sh
+sh skills/job-hunting/scripts/jh people.py add "Alice"
+sh skills/job-hunting/scripts/jh people.py add "Your Name" --from ~/job-hunt
+claude --plugin-dir .
+```
+
+Each person's data lives in gitignored `people/<slug>/`.
+
 ## Develop
 
 ```sh
