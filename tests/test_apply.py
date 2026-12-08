@@ -220,14 +220,37 @@ def test_row_8_and_postings_source_fail_check(ws, capsys, bad_source):
     assert "Full name" in out
 
 
-def test_check_accepts_workspace_file_outside_postings(ws, capsys):
+@pytest.mark.parametrize("bad_source", [
+    "dossiers/harbour-payments.md",
+    "profile.md",
+    f"applications/{SLUG}/packet.md",
+    "resumes/harbour-backend-v1.docx",
+])
+def test_check_rejects_file_sources_on_text_rows(ws, capsys, bad_source):
     code, _ = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
     assert code == 0
     packet = ws / "applications" / SLUG / "packet.md"
     text = packet.read_text(encoding="utf-8")
-    packet.write_text(text.replace("| profile §1 | ready |", "| dossiers/harbour-payments.md | ready |", 1), encoding="utf-8")
-    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
-    assert code2 == 0, out2
+    packet.write_text(text.replace("| profile §1 | ready |", f"| {bad_source} | ready |", 1), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Full name" in out
+
+
+def test_check_allows_only_pinned_files_on_file_rows(ws, capsys):
+    (ws / "letters").mkdir(exist_ok=True)
+    (ws / "letters" / f"{SLUG}-v1.md").write_text("Dear hiring team,\n", encoding="utf-8")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    code, out = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code == 0, out
+
+    packet = ws / "applications" / SLUG / "packet.md"
+    base = packet.read_text(encoding="utf-8")
+    packet.write_text(
+        base + "| 99 | Other attachment | file | dossiers/harbour-payments.md | dossiers/harbour-payments.md | ready |\n",
+        encoding="utf-8",
+    )
+    out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Other attachment" in out2
 
 
 @pytest.mark.parametrize("mutation, expected_frag", [
@@ -722,3 +745,73 @@ def test_r8_boards_accepted_rejects_prose_and_unknown_boards(ws, capsys, monkeyp
     out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", "2026-12-02")
     assert "Boards accepted despite their terms" in out
     assert "warning:" in out
+
+
+def _replace_answers_section(ws: pathlib.Path, heading: str, body: str) -> None:
+    p = ws / "answers.md"
+    lines = p.read_text(encoding="utf-8").splitlines()
+    out, skipping = [], False
+    for line in lines:
+        if line.strip() == f"## {heading}":
+            out.append(line)
+            out.extend(body.splitlines())
+            skipping = True
+        elif skipping and line.startswith("## "):
+            skipping = False
+            out.append(line)
+        elif not skipping:
+            out.append(line)
+    p.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("heading, body", [
+    ("Notice period / earliest start", "- **Notice period:** 1 month (Moneta Pay contract)"),
+    ("Notice period / earliest start", "- **Standard:** 1 month\n- **Buyout:** 2 weeks"),
+    ("Notice period / earliest start", "- **1 month** (Moneta Pay contract)"),
+    ("Notice period / earliest start", "1. 1 month standard notice\n2. Negotiable to 2 weeks"),
+    ("Notice period / earliest start", "+ 1 month standard notice"),
+    ("Notice period / earliest start", "### Current contract\n- 1 month notice"),
+    ("Notice period / earliest start", "1 month\n---\nNegotiable"),
+    ("Work authorization", "| Country | Status | Notes |\n|---|---|---|\n| Malaysia | Citizen | Local |\n| Singapore | Visa needed | EP |"),
+    ("Work authorization", "| Country | Status |\n|---|---|\n| Malaysia | Citizen |\n| Singapore | |\n| UK | Visa needed |"),
+    ("Expected salary", "| Market | Single number | Range |\n|---|---|---|\n| MY | RM 11,000 \\| SGD 3,500 | RM 10,000–12,500 |"),
+])
+def test_r9_start_and_check_agree_on_all_answers_formats(ws, capsys, heading, body):
+    _replace_answers_section(ws, heading, body)
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0, out
+    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2
+
+
+@pytest.mark.parametrize("heading, body, row_q", [
+    ("Notice period / earliest start", "### Notes\n", "Notice period"),
+    ("Notice period / earliest start", "---\n", "Notice period"),
+    ("Work authorization", "| Country | Status |\n|---|---|\n| Singapore | |\n", "Work authorization"),
+])
+def test_r9_unextractable_sections_become_needs_input(ws, capsys, heading, body, row_q):
+    _replace_answers_section(ws, heading, body)
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    target = next(r for r in rows if r["Question as the form shows it"] == row_q)
+    assert target["Status"] == "needs-input"
+    assert target["Answer"] == ""
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert row_q in out
+
+
+def test_r9_containment_requires_whole_word_tokens(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    base = packet.read_text(encoding="utf-8")
+
+    packet.write_text(
+        base.replace("| Yes when the agent fills the form | answers: Standing form answers | standing |", "| No | answers: Standing form answers | standing |"),
+        encoding="utf-8",
+    )
+    out1 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Did AI help" in out1
+
+    packet.write_text(base.replace("| Arif Rahman | profile §1 | ready |", "| a | profile §1 | ready |"), encoding="utf-8")
+    out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "Full name" in out2
