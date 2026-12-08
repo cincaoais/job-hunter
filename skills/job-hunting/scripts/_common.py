@@ -563,3 +563,23 @@ class RoleMatcher:
 
 def today() -> str:
     return datetime.date.today().isoformat()
+
+
+_FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+
+
+def parse_frontmatter(text: str) -> dict:
+    match = _FRONTMATTER_RE.match(text.replace("\r\n", "\n"))
+    fields = {}
+    for line in match.group(1).splitlines() if match else []:
+        key, sep, value = line.partition(":")
+        if not sep:
+            continue
+        value = value.strip()
+        if value.startswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                pass
+        fields[key.strip()] = value
+    return fields

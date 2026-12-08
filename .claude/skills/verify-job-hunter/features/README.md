@@ -34,6 +34,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Resume build and ATS check](./resume-build.md) covers building the `.docx` master and scoring it against a posting.
 - [Posting terms](./posting-terms.md) covers classifying a saved posting's lines into must-have, nice-to-have and duty terms.
 - [Interview files](./interview-files.md) covers creating prep, mock and debrief files and recording outcomes.
+- [Apply (manual mode)](./apply-manual.md) covers preparing, checking, handing over, and recording manual job applications.
 - [Shared mode](./shared-mode.md) covers multi-person workspaces under `people/`, session binding and the `PreToolUse` guard hook.
 
 ## Not mapped yet

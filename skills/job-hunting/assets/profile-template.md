@@ -44,6 +44,8 @@ _Last updated: [date]_
 - **Company size preference:** (startup / scale-up / big tech / enterprise)
 - **Culture / values that matter:**
 - **Dealbreakers (must avoid):**
+- **Apply modes allowed:** manual
+- **Boards accepted despite their terms:** (none)
 
 ## 4. Skills
 - **Core / hard skills:**

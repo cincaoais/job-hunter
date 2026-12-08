@@ -24,7 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
-    interview_slug, read_table, today, use_utf8_output, workspace_dir, write_table, write_text_atomic)
+    _FRONTMATTER_RE, interview_slug, parse_frontmatter, read_table, today,
+    use_utf8_output, workspace_dir, write_table, write_text_atomic)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ASSETS = SCRIPT_DIR.parent / "assets"
@@ -34,24 +35,6 @@ OUTCOMES = ("pending", "advanced", "rejected", "offer", "withdrawn")
 QUESTION_COLUMNS = ["#", "Question", "Theme", "Story used", "Landed"]
 SCORE_COLUMNS = ["#", "Question", "Theme", "Self", "Coach", "Evidence"]
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
-
-
-def parse_frontmatter(text: str) -> dict:
-    match = _FRONTMATTER_RE.match(text.replace("\r\n", "\n"))
-    fields = {}
-    for line in match.group(1).splitlines() if match else []:
-        key, sep, value = line.partition(":")
-        if not sep:
-            continue
-        value = value.strip()
-        if value.startswith('"'):
-            try:
-                value = json.loads(value)
-            except ValueError:
-                pass
-        fields[key.strip()] = value
-    return fields
 
 
 def _bad_date(value: str | None) -> bool:

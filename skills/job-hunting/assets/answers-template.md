@@ -83,3 +83,9 @@
 | Name | Relationship | Permission asked? (Y/N) |
 |---|---|---|
 | | | |
+
+## Standing form answers
+> Reusable answers for standard application checkboxes and compliance prompts.
+- **Privacy and terms consent boxes:** (agree, or ask me each time)
+- **Demographic and self-identification questions:** (your answer, or "prefer not to say")
+- **Did AI help with this application:** (always the true answer — yes when the agent fills the form)
