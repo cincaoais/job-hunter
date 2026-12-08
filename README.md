@@ -39,9 +39,9 @@ Anything else, ask in plain English. The first `/job-hunter:today` offers to cre
 Run job-hunter for yourself and friends from one clone:
 
 ```sh
-claude --plugin-dir .
 sh skills/job-hunting/scripts/jh people.py add "Alice"
 sh skills/job-hunting/scripts/jh people.py add "Your Name" --from ~/job-hunt
+claude --plugin-dir .
 ```
 
 Each person's data lives in gitignored `people/<slug>/`.

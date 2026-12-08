@@ -174,6 +174,7 @@ def test_use_reads_env_session_and_guides_when_missing(shared_repo):
     ("use", "alice", "--session", "../bad"),
     ("use", "alice", "--session", "bad/id"),
     ("use", "alice", "--session", "bad id"),
+    ("use", "alice", "--session", "s1\n"),
 ])
 def test_use_rejects_invalid_slug_or_session_id(shared_repo, args):
     repo, scripts, home = shared_repo

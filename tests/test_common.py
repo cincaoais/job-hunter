@@ -499,3 +499,51 @@ def test_shared_mode_uses_session_binding_when_jh_person_is_unset(tmp_path):
                         capture_output=True, text=True, encoding="utf-8")
     assert r2.returncode == 0
     assert pathlib.Path(r2.stdout.strip()).resolve() == (repo / "people" / "bob").resolve()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize("folder", ["café_repo", "丁_repo"])
+def test_non_ascii_repo_path_works_under_locale_encoding(tmp_path, folder):
+    repo = tmp_path / folder
+    home = tmp_path / "home"
+    home.mkdir()
+    src_skill = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting"
+    shutil.copytree(src_skill, repo / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    r_single = subprocess.run(
+        [sys.executable, str(scripts / "workspace.py"), "where"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert r_single.returncode == 0, r_single.stderr
+    assert pathlib.Path(r_single.stdout.strip()).resolve() == (home / "job-hunt").resolve()
+
+    subprocess.run(
+        [sys.executable, str(scripts / "people.py"), "add", "Alice"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    r_shared = subprocess.run(
+        [sys.executable, str(scripts / "workspace.py"), "where"],
+        cwd=repo, env=_clean_env(home, PYTHONUTF8="0"),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert r_shared.returncode == 2
+    assert "no person selected: ask who this session is for" in (r_shared.stdout + r_shared.stderr)
+    assert not (home / "job-hunt").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows \\\\?\\ path check")
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_extended_length_path_counts_as_same_checkout(tmp_path, monkeypatch):
+    repo, _, _ = _make_shared_repo(tmp_path, ("alice",))
+    ext_repo = pathlib.Path("\\\\?\\" + str(repo.resolve()))
+    monkeypatch.setattr(c, "_REPO_ROOT", ext_repo)
+    root = c.people_root()
+    assert root is not None
+    assert os.path.samefile(root, repo / "people")
+    alice = c.person_dir("alice")
+    assert alice is not None
+    assert os.path.samefile(alice, repo / "people" / "alice")
