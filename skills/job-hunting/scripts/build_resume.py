@@ -14,8 +14,9 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
            cloakbrowser), then a `PDF: N page(s)` line; a spill onto an extra
-           page is retried at 97% down to 90% scale. With no renderer the .html
-           is written instead and a "PDF skipped" line says how to get the PDF
+           page is retried at a smaller scale only while its smallest text
+           still prints at 9pt or more. With no renderer the .html is written
+           instead and a "PDF skipped" line says how to get the PDF
   --json   JSON Resume v1 (portable resume data); a section it cannot place
            is left out and noted on stderr
 
@@ -50,6 +51,53 @@ from _common import optional_import, resolve_input, slugify, use_utf8_output  # 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
 TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
 SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
+DEFAULT_TEMPLATE = "chicago"
+PRINT_SCALES = (0.97, 0.94, 0.92, 0.9)
+MIN_PRINT_PT = 9.0
+_ROOT_BLOCK_RE = re.compile(r":root\s*\{([^}]*)\}", re.S)
+_ROOT_VAR_RE = re.compile(r"(--[\w-]+)\s*:\s*([^;}]+)")
+_FONT_SIZE_RE = re.compile(r"font-size\s*:\s*([^;}]+)")
+_PT_RE = re.compile(r"([0-9]*\.?[0-9]+)\s*pt$")
+_EM_RE = re.compile(r"([0-9]*\.?[0-9]+)\s*(em|rem)$")
+_PCT_RE = re.compile(r"([0-9]*\.?[0-9]+)\s*%$")
+_VAR_RE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*(.+?)\s*)?\)$", re.S)
+
+
+def _root_sizes(html_text: str) -> dict[str, str]:
+    values = {}
+    for block in _ROOT_BLOCK_RE.findall(html_text):
+        for name, value in _ROOT_VAR_RE.findall(block):
+            values[name] = value.strip()
+    return values
+
+
+def _size_pt(value: str, root: dict[str, str], depth: int = 0) -> float | None:
+    value = value.split("!important")[0].strip()
+    if depth > 8:
+        return None
+    if m := _VAR_RE.fullmatch(value):
+        raw = root.get(m.group(1)) or m.group(2)
+        return _size_pt(raw, root, depth + 1) if raw else None
+    if m := _PT_RE.fullmatch(value):
+        return float(m.group(1))
+    if m := _EM_RE.fullmatch(value):
+        body = _size_pt(root.get("--body", "10pt"), root, depth + 1) or 10.0
+        return float(m.group(1)) * (12.0 if m.group(2) == "rem" else body)
+    if m := _PCT_RE.fullmatch(value):
+        body = _size_pt(root.get("--body", "10pt"), root, depth + 1) or 10.0
+        return float(m.group(1)) / 100 * body
+    return None
+
+
+def smallest_font_pt(html_text: str) -> float:
+    root = _root_sizes(html_text)
+    sizes = [pt for raw in _FONT_SIZE_RE.findall(html_text)
+             if (pt := _size_pt(raw, root)) is not None]
+    return min(sizes) if sizes else 12.0
+
+
+def print_scales(min_pt: float) -> list[float]:
+    return [s for s in PRINT_SCALES if min_pt * s >= MIN_PRINT_PT]
 
 
 def pdf_skipped() -> str:
@@ -721,7 +769,7 @@ def _count_pages(pdf: Path) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
 
 
-def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
+def _print_pdf(browser, page_url: str, out: Path, fit: dict, min_pt: float) -> None:
     try:
         page = browser.new_page()
         page.goto(page_url, wait_until="load")
@@ -730,13 +778,15 @@ def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
             page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True, scale=scale)
             return _count_pages(out)
 
-        fit.update(pages=print_at(1.0), scale=1.0)
+        fit.update(pages=print_at(1.0), scale=1.0, min_pt=min_pt)
+        scales = print_scales(min_pt)
         if fit["pages"] > 1:
-            for scale in (0.97, 0.94, 0.92, 0.9):
+            for scale in scales:
                 if (pages := print_at(scale)) < fit["pages"]:
                     fit.update(pages=pages, scale=scale)
                     return
-            print_at(1.0)
+            if scales:
+                print_at(1.0)
     finally:
         browser.close()
 
@@ -750,6 +800,7 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
                fit: dict | None = None) -> str | None:
     failures = [] if failures is None else failures
     fit = {} if fit is None else fit
+    min_pt = smallest_font_pt(html_text)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".html", prefix=f".{out.stem}-",
                                      dir=out.parent, delete=False) as tmp:
         tmp.write(html_text)
@@ -759,7 +810,7 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
         if sync_api is not None:
             try:
                 with sync_api.sync_playwright() as pw:
-                    _print_pdf(pw.chromium.launch(headless=True), page_url, out, fit)
+                    _print_pdf(pw.chromium.launch(headless=True), page_url, out, fit, min_pt)
                 return "playwright"
             except Exception as exc:  # noqa: BLE001 — missing browser build, sandbox, event loop: next backend
                 failures.append(f"playwright ({_failure_reason(exc)})")
@@ -770,7 +821,7 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
                     browser = cloak.launch(headless=True, stealth_args=False)
                 except TypeError:
                     browser = cloak.launch(headless=True)
-                _print_pdf(browser, page_url, out, fit)
+                _print_pdf(browser, page_url, out, fit, min_pt)
                 return "cloakbrowser"
             except Exception as exc:  # noqa: BLE001
                 failures.append(f"cloakbrowser ({_failure_reason(exc)})")
@@ -978,7 +1029,7 @@ def main(argv=None) -> int:
     ap.add_argument("--pdf", action="store_true", help="presentation PDF from --template")
     ap.add_argument("--html", action="store_true", help="presentation HTML from --template")
     ap.add_argument("--json", action="store_true", help="JSON Resume v1 export")
-    ap.add_argument("--template", choices=TEMPLATES, default="chicago", help="presentation template")
+    ap.add_argument("--template", choices=TEMPLATES, default=DEFAULT_TEMPLATE, help="presentation template")
     ap.add_argument("--photo", type=Path, help="headshot for the presentation copy only")
     ap.add_argument("--out", type=Path, help="output directory (default: next to the input)")
     a = ap.parse_args(argv)
@@ -1039,7 +1090,8 @@ def main(argv=None) -> int:
                 print(pdf_path)
                 print(f"PDF: {fit['pages']} page(s)")
                 if fit["scale"] < 1:
-                    print(f"PDF: printed at {fit['scale']:.0%} to remove a page (10pt body prints at {10 * fit['scale']:.1f}pt)")
+                    print(f"PDF: printed at {fit['scale']:.0%} to remove a page "
+                          f"(smallest text prints at {fit['min_pt'] * fit['scale']:.1f}pt)")
             else:
                 if not a.html:
                     write(".html", html_text)
