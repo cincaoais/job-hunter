@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import (  # noqa: E402
     _FRONTMATTER_RE,
+    _is_separator_line,
     interview_slug,
     parse_frontmatter,
     read_table,
@@ -27,7 +28,6 @@ import apply_platforms as platforms  # noqa: E402
 import tracker  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-ASSETS = SCRIPT_DIR.parent / "assets"
 
 STATES = (
     "prepared",
@@ -57,6 +57,7 @@ TRANSITIONS = {
 
 PACKET_COLUMNS = ["#", "Question as the form shows it", "Field type", "Answer", "Source", "Status"]
 VALID_STATUSES = frozenset({"ready", "needs-input", "standing", "person-only"})
+BOARD_NAMES = frozenset(p.name.lower() for p in platforms.PLATFORMS)
 
 STANDING_ROWS = (
     ("Privacy and terms consent boxes", "checkbox", ("privacy", "consent")),
@@ -66,11 +67,13 @@ STANDING_ROWS = (
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_BRACKET_PLACEHOLDER_RE = re.compile(r"^\s*\[[^\[\]]*\]\s*$")
 _FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.*)$")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
 _POSTING_NOTE_RE = re.compile(r"\bPosting:\s*([^\s;]+)", re.I)
-_BOARD_ACCEPT_RE = re.compile(r"([a-z0-9_-]+)\s*\((\d{4}-\d{2}-\d{2})\)", re.I)
+_MODE_TOKEN_RE = re.compile(r"^(manual|fill|auto)(?:\s*\((\d{4}-\d{2}-\d{2})\))?$", re.I)
+_BOARD_TOKEN_RE = re.compile(r"^([a-z0-9_-]+)\s*\((\d{4}-\d{2}-\d{2})\)$", re.I)
 _PERSON_ONLY_RE = re.compile(
     r"\b(password|one-time code|otp|captcha|nric|ic number|identity number|passport number|e-signature)\b",
     re.I,
@@ -92,13 +95,18 @@ def _parse_date(value: str | None) -> datetime.date | None:
         return None
 
 
-def _is_placeholder(value: str | None) -> bool:
+def _is_unfilled_prompt(value: str | None) -> bool:
     v = (value or "").strip()
     return (
         not v
         or (v.startswith("(") and v.endswith(")"))
-        or v.lower() in {"tbd", "n/a", "none", "-", "—"}
+        or bool(_BRACKET_PLACEHOLDER_RE.fullmatch(v))
+        or v.lower() in {"tbd", "-", "—"}
     )
+
+
+def _is_bracket_placeholder(value: str | None) -> bool:
+    return bool(_BRACKET_PLACEHOLDER_RE.fullmatch((value or "").strip()))
 
 
 def _norm_label(label: str) -> str:
@@ -214,13 +222,6 @@ def _extract_sections(md: str) -> dict[str, str]:
     return sections
 
 
-def _template_sections(filename: str) -> dict[str, str]:
-    path = ASSETS / filename
-    if not path.is_file():
-        return {}
-    return _extract_sections(path.read_text(encoding="utf-8", errors="replace"))
-
-
 def _profile_section_map(profile_md: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for heading, body in _extract_sections(profile_md).items():
@@ -228,10 +229,6 @@ def _profile_section_map(profile_md: str) -> dict[str, str]:
         if m:
             found[m.group(1)] = body
     return found
-
-
-def _profile_section_numbers(profile_md: str) -> set[str]:
-    return set(_profile_section_map(profile_md).keys())
 
 
 def _profile_section_body(profile_md: str, number: str) -> str:
@@ -247,63 +244,50 @@ def _profile_fields(section_body: str) -> dict[str, str]:
     return fields
 
 
-def _section_has_real_content(body: str, tpl_body: str = "") -> bool:
-    tpl_lines = {ln.strip() for ln in tpl_body.splitlines() if ln.strip()}
-    tpl_fields = _profile_fields(tpl_body) if tpl_body else {}
-    tpl_cols, tpl_rows = read_table(tpl_body) if tpl_body else ([], [])
-    tpl_row_set = {tuple((r.get(c) or "").strip() for c in tpl_cols) for r in tpl_rows} if tpl_cols else set()
-
-    cols, rows = read_table(body)
-    if cols and rows:
-        for r in rows:
-            row_tup = tuple((r.get(c) or "").strip() for c in cols)
-            if tpl_cols == cols and row_tup in tpl_row_set:
-                continue
-            if any(val and not _is_placeholder(val) for val in row_tup):
-                return True
-
-    for raw_line in body.splitlines():
+def _normalize_source_text(body: str) -> str:
+    lines = body.replace("\r\n", "\n").splitlines()
+    chunks: list[str] = []
+    for i, raw_line in enumerate(lines):
         s = raw_line.strip()
-        if not s or s.startswith(">") or s.startswith("|") or s in tpl_lines:
+        if not s or s.startswith(">") or re.match(r"^#{1,6}\s+", s) or re.match(r"^(?:[-*_]\s*){3,}$", s):
             continue
-        if re.match(r"^#{3,6}\s+", s):
-            if "[" in s and "]" in s:
+        if _is_separator_line(s):
+            continue
+        if s.startswith("|"):
+            if i + 1 < len(lines) and _is_separator_line(lines[i + 1]):
                 continue
-            return True
-        m = _FIELD_RE.match(raw_line)
-        if m:
-            lbl = _norm_label(m.group("label"))
-            val = m.group("value").strip()
-            if not _is_placeholder(val) and val != tpl_fields.get(lbl, ""):
-                return True
-            continue
-        cleaned = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
-        if s in ("-", "*") or _is_placeholder(cleaned):
-            continue
-        if ":" in cleaned and cleaned.endswith(":"):
-            continue
-        return True
-    return False
+            cleaned = s.replace("\\|", " ").replace("|", " ")
+        else:
+            if s in ("-", "*", "+"):
+                continue
+            cleaned = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", s)
+            cleaned = re.sub(r"^\*\*[^*]+?\*\*\s*:?\s*", "", cleaned).strip()
+            if cleaned in ("-", "*", "+") or re.fullmatch(r"\([^()]+\)", cleaned):
+                continue
+        collapsed = " ".join(cleaned.split()).lower()
+        if collapsed:
+            chunks.append(collapsed)
+    return " ".join(chunks)
 
 
 def _extract_contact(profile_md: str) -> tuple[str, str, str]:
     s1 = _profile_section_body(profile_md, "1")
     fields = _profile_fields(s1)
     name = fields.get("name", "")
-    if _is_placeholder(name):
+    if _is_unfilled_prompt(name):
         name = ""
     email = fields.get("email", "")
-    if _is_placeholder(email):
+    if _is_unfilled_prompt(email):
         email = ""
     phone = fields.get("phone", "")
-    if _is_placeholder(phone):
+    if _is_unfilled_prompt(phone):
         phone = ""
     contact = ""
     for key, val in fields.items():
         if key == "contact" or key.startswith("contact ("):
             contact = val
             break
-    if contact and not _is_placeholder(contact):
+    if contact and not _is_unfilled_prompt(contact):
         if not email:
             em = _EMAIL_RE.search(contact)
             if em:
@@ -320,7 +304,7 @@ def _weekly_cap(profile_md: str) -> int | None:
     s8 = _profile_section_body(profile_md, "8")
     fields = _profile_fields(s8)
     raw = fields.get("weekly application cap", "")
-    if not raw or _is_placeholder(raw):
+    if not raw or _is_unfilled_prompt(raw):
         return None
     m = re.search(r"\d+", raw)
     return int(m.group(0)) if m else None
@@ -340,34 +324,53 @@ def _applied_this_iso_week(ws: Path, day: datetime.date) -> int:
 def _allowed_profile_modes(profile_md: str, *, warn: bool = False) -> set[str]:
     s3 = _profile_section_body(profile_md, "3")
     fields = _profile_fields(s3)
-    raw = fields.get("apply modes allowed", "")
+    raw = fields.get("apply modes allowed", "").strip()
     modes = {"manual"}
-    if not raw or _is_placeholder(raw):
+    if not raw:
         return modes
-    tokens = [part.strip().lower() for part in raw.split(",")]
-    if not tokens or any(tok not in platforms.MODES for tok in tokens):
-        if warn:
-            print(
-                f"warning: invalid 'Apply modes allowed' line in profile.md §3 ({raw!r}) — treating as manual only",
-                file=sys.stderr,
-            )
-        return modes
-    return set(tokens) | {"manual"}
+    parsed: set[str] = set()
+    for part in raw.split(","):
+        tok = part.strip()
+        m = _MODE_TOKEN_RE.fullmatch(tok)
+        if not m or (m.group(2) is not None and _parse_date(m.group(2)) is None):
+            if warn:
+                print(
+                    f"warning: invalid 'Apply modes allowed' line in profile.md §3 ({raw!r}) — treating as manual only",
+                    file=sys.stderr,
+                )
+            return modes
+        parsed.add(m.group(1).lower())
+    return parsed | {"manual"}
 
 
-def _accepted_boards(profile_md: str) -> dict[str, datetime.date]:
+def _accepted_boards(profile_md: str, *, warn: bool = False) -> dict[str, datetime.date]:
     s3 = _profile_section_body(profile_md, "3")
     fields = _profile_fields(s3)
-    raw = fields.get("boards accepted despite their terms", "")
+    raw = fields.get("boards accepted despite their terms", "").strip()
     accepted: dict[str, datetime.date] = {}
-    if not raw or _is_placeholder(raw):
+    if not raw or raw.lower() == "(none)":
         return accepted
-    for board, date_str in _BOARD_ACCEPT_RE.findall(raw):
-        parsed = _parse_date(date_str)
-        if parsed is not None:
-            key = board.lower()
-            if key not in accepted or parsed > accepted[key]:
-                accepted[key] = parsed
+    for part in raw.split(","):
+        tok = part.strip()
+        m = _BOARD_TOKEN_RE.fullmatch(tok)
+        if not m:
+            if warn:
+                print(
+                    f"warning: invalid 'Boards accepted despite their terms' line in profile.md §3 ({raw!r}) — no boards accepted",
+                    file=sys.stderr,
+                )
+            return {}
+        board = m.group(1).lower()
+        parsed = _parse_date(m.group(2))
+        if board not in BOARD_NAMES or parsed is None:
+            if warn:
+                print(
+                    f"warning: invalid 'Boards accepted despite their terms' line in profile.md §3 ({raw!r}) — no boards accepted",
+                    file=sys.stderr,
+                )
+            return {}
+        if board not in accepted or parsed > accepted[board]:
+            accepted[board] = parsed
     return accepted
 
 
@@ -389,7 +392,7 @@ def _check_mode_allowed(
             f"(effective ceiling is {platforms.effective_ceiling(platform)!r})"
         )
     if mode != "manual" and platform.terms == "bans-automation":
-        accepted = _accepted_boards(profile_md)
+        accepted = _accepted_boards(profile_md, warn=warn)
         accepted_date = accepted.get(platform.name.lower())
         if accepted_date is None:
             return (
@@ -469,7 +472,7 @@ def _posting_target(posting_text: str) -> str:
     fm = parse_frontmatter(posting_text)
     for key in ("apply_url", "url", "email"):
         val = str(fm.get(key) or "").strip()
-        if val and not _is_placeholder(val):
+        if val and not _is_unfilled_prompt(val):
             if platforms._is_email(val) or "://" in val or "." in val:
                 return val
     body = posting_text.split("\n---", 1)[-1] if "\n---" in posting_text else posting_text
@@ -479,7 +482,7 @@ def _posting_target(posting_text: str) -> str:
 
 def _find_resume_build(ws: Path, row: dict) -> Path | None:
     raw = (row.get("Resume") or "").strip()
-    if not raw or _is_placeholder(raw):
+    if not raw or _is_unfilled_prompt(raw):
         return None
     p = Path(raw)
     if p.is_absolute():
@@ -524,24 +527,24 @@ def _extract_answers_section_value(heading: str, body: str) -> str:
             for r in rows:
                 single = (r.get("Single number") or "").strip()
                 rng = (r.get("Range") or "").strip()
-                if single and not _is_placeholder(single):
+                if single and not _is_unfilled_prompt(single):
                     return single
-                if rng and not _is_placeholder(rng):
+                if rng and not _is_unfilled_prompt(rng):
                     return rng
         elif "work authorization" in low_heading:
             parts = []
             for r in rows:
                 country = (r.get("Country") or "").strip()
                 status = (r.get("Status") or "").strip()
-                if status and not _is_placeholder(status):
-                    parts.append(f"{country}: {status}" if country and not _is_placeholder(country) else status)
+                if status and not _is_unfilled_prompt(status):
+                    parts.append(f"{country} {status}" if country and not _is_unfilled_prompt(country) else status)
             if parts:
-                return "; ".join(parts)
+                return " ".join(parts)
         else:
             for r in rows:
-                vals = [v.strip() for v in r.values() if v and not _is_placeholder(v)]
+                vals = [v.strip() for v in r.values() if v and not _is_unfilled_prompt(v)]
                 if vals:
-                    return " | ".join(vals)
+                    return " ".join(vals)
         return ""
     lines = []
     for raw_line in body.splitlines():
@@ -552,9 +555,9 @@ def _extract_answers_section_value(heading: str, body: str) -> str:
             s = s[2:].strip()
         elif s in ("-", "*"):
             continue
-        if not _is_placeholder(s):
+        if not _is_unfilled_prompt(s):
             lines.append(s)
-    return "; ".join(lines)
+    return " ".join(lines)
 
 
 def _match_answers_heading(question: str, answers_sections: dict[str, str]) -> tuple[str, str] | None:
@@ -583,7 +586,7 @@ def _find_standing_answers(answers_sections: dict[str, str]) -> tuple[str | None
     for heading, body in answers_sections.items():
         if heading.strip().lower() == "standing form answers":
             fields = _profile_fields(body)
-            cleaned = {k: v for k, v in fields.items() if not _is_placeholder(v)}
+            cleaned = {k: v for k, v in fields.items() if not _is_unfilled_prompt(v)}
             return heading, cleaned
     return None, {}
 
@@ -790,28 +793,32 @@ def _current_approvals(journal: dict) -> list[dict]:
 def _validate_source(
     ws: Path,
     source: str,
+    answer: str,
     profile_sections: dict[str, str],
     answers_sections: dict[str, str],
-    tpl_profile: dict[str, str],
-    tpl_answers: dict[str, str],
 ) -> str | None:
     s = source.strip()
     if not s:
         return "missing Source"
+    norm_answer = " ".join(answer.split()).lower()
     m = re.fullmatch(r"profile\s*§\s*(\d+)", s, re.I)
     if m:
         num = m.group(1)
         if num not in profile_sections:
             return f"Source {s!r} refers to missing profile §{num}"
-        if not _section_has_real_content(profile_sections[num], tpl_profile.get(num, "")):
-            return f"Source {s!r} refers to an empty or placeholder profile §{num}"
+        if norm_answer:
+            norm_src = _normalize_source_text(profile_sections[num])
+            if not norm_src or norm_answer not in norm_src:
+                return f"Answer is not contained in {s!r}"
         return None
     if s.lower().startswith("answers:"):
         heading = s.split(":", 1)[1].strip()
         if not heading or heading not in answers_sections:
             return f"Source {s!r} refers to missing heading in answers.md"
-        if not _section_has_real_content(answers_sections[heading], tpl_answers.get(heading, "")):
-            return f"Source {s!r} refers to an empty or placeholder section in answers.md"
+        if norm_answer:
+            norm_src = _normalize_source_text(answers_sections[heading])
+            if not norm_src or norm_answer not in norm_src:
+                return f"Answer is not contained in {s!r}"
         return None
     candidate = _safe_rel_path(ws, s)
     if candidate is None or not candidate.is_file():
@@ -881,6 +888,29 @@ def _validate_pinned_files(ws: Path, fm: dict, journal: dict | None = None) -> t
     return resume_path, actual_resume_sha, letter_path, actual_letter_sha, None
 
 
+def _check_approval_match(ws: Path, packet_path: Path, journal: dict) -> tuple[str, str | None]:
+    approvals = _current_approvals(journal)
+    if not approvals:
+        return "none", "no approval record for this packet — run apply.py approve first"
+    if not packet_path.is_file():
+        return "present (packet missing)", f"missing packet at {packet_path} — run apply.py start first"
+    latest = approvals[-1]
+    if latest.get("packet_sha256") != _sha256_file(packet_path):
+        return "present (not matching)", "packet changed, approve again — run apply.py approve before continuing"
+    fm, ferr = _packet_frontmatter(packet_path)
+    if ferr or fm is None:
+        return "present (not matching)", ferr or "invalid packet"
+    _, actual_resume_sha, _, actual_letter_sha, pferr = _validate_pinned_files(ws, fm, journal=journal)
+    if pferr:
+        return "present (not matching)", pferr
+    if latest.get("resume_sha256") != actual_resume_sha:
+        return "present (not matching)", "resume changed since approval, approve again — run apply.py approve before continuing"
+    expected_letter_sha = str(latest.get("letter_sha256") or "")
+    if actual_letter_sha != expected_letter_sha:
+        return "present (not matching)", "letter changed since approval, approve again — run apply.py approve before continuing"
+    return "present (matching)", None
+
+
 def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, day: datetime.date | None = None) -> str | None:
     fm, err = _packet_frontmatter(packet_path)
     if err or fm is None:
@@ -905,8 +935,6 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
 
     profile_sections = _profile_section_map(profile_md)
     answers_sections = _extract_sections(answers_md)
-    tpl_profile = _profile_section_map((ASSETS / "profile-template.md").read_text(encoding="utf-8")) if (ASSETS / "profile-template.md").is_file() else {}
-    tpl_answers = _template_sections("answers-template.md")
 
     for idx, row in enumerate(rows, 1):
         num = (row.get("#") or str(idx)).strip()
@@ -923,15 +951,15 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
             if answer:
                 return f"{label} is person-only and must have no Answer"
             if source:
-                serr = _validate_source(ws, source, profile_sections, answers_sections, tpl_profile, tpl_answers)
+                serr = _validate_source(ws, source, "", profile_sections, answers_sections)
                 if serr:
                     return f"{label}: {serr}"
             continue
-        if not answer or _is_placeholder(answer):
+        if not answer or _is_bracket_placeholder(answer):
             return f"{label} is {status} without a real Answer"
         if status == "standing" and source != "answers: Standing form answers":
             return f"{label} is standing and must cite 'answers: Standing form answers' (got {source!r})"
-        serr = _validate_source(ws, source, profile_sections, answers_sections, tpl_profile, tpl_answers)
+        serr = _validate_source(ws, source, answer, profile_sections, answers_sections)
         if serr:
             return f"{label}: {serr}"
     return None
@@ -1033,7 +1061,6 @@ def cmd_start(ws: Path, args) -> int:
     ws_resolved = ws.resolve()
     resume_rel = resume_path.resolve().relative_to(ws_resolved).as_posix()
     letter_rel = letter_path.resolve().relative_to(ws_resolved).as_posix() if letter_path else ""
-    letter_sha256 = _sha256_file(letter_path) if letter_path else ""
     event = {"state": "prepared", "time": _now_iso(), "note": ""}
     if existing_journal is not None:
         events = list(existing_journal["events"]) + [event]
@@ -1050,9 +1077,7 @@ def cmd_start(ws: Path, args) -> int:
         "platform": platform.name,
         "apply_url": apply_target,
         "resume": resume_rel,
-        "resume_sha256": resume_sha256,
         "letter": letter_rel,
-        "letter_sha256": letter_sha256,
         "events": events,
         "approvals": approvals,
     }
@@ -1141,22 +1166,36 @@ def cmd_event(ws: Path, args) -> int:
     if jerr:
         return _fail(jerr)
 
-    fm, ferr = _packet_frontmatter(packet_path)
-    if ferr or fm is None:
-        return _fail(ferr or "invalid packet")
-    _, actual_resume_sha, _, actual_letter_sha, pferr = _validate_pinned_files(ws, fm, journal=journal)
-    if pferr:
-        return _fail(pferr)
-
     last_state = journal["events"][-1]["state"]
     target_state = args.state
-    mode = str(fm.get("mode") or "").strip()
 
     if last_state == "submitting" and target_state == "submitting":
         return _fail("journal is already at 'submitting' — never submit twice; move to 'submitted' or 'stopped --note'")
 
     if target_state not in TRANSITIONS.get(last_state, frozenset()):
         return _fail(f"transition {last_state!r} -> {target_state!r} is not allowed")
+
+    if last_state == "submitting" and target_state == "stopped" and not (args.note or "").strip():
+        return _fail("transition 'submitting' -> 'stopped' requires --note confirming nothing was sent")
+
+    if target_state == "stopped":
+        journal["events"].append({
+            "state": "stopped",
+            "time": _now_iso(),
+            "note": (args.note or "").strip(),
+        })
+        write_text_atomic(journal_path, json.dumps(journal, indent=2) + "\n")
+        print(f"event: {last_state} -> stopped")
+        return 0
+
+    fm, ferr = _packet_frontmatter(packet_path)
+    if ferr or fm is None:
+        return _fail(ferr or "invalid packet")
+    _, _, _, _, pferr = _validate_pinned_files(ws, fm, journal=journal)
+    if pferr:
+        return _fail(pferr)
+
+    mode = str(fm.get("mode") or "").strip()
 
     if last_state == "prepared" and target_state == "handed_over" and mode != "manual":
         return _fail(f"transition 'prepared' -> 'handed_over' is for manual mode (attempt mode is {mode!r})")
@@ -1167,24 +1206,10 @@ def cmd_event(ws: Path, args) -> int:
     if target_state == "submitting" and mode != "auto":
         return _fail(f"transition to 'submitting' requires auto mode (attempt mode is {mode!r})")
 
-    if last_state == "submitting" and target_state == "stopped" and not (args.note or "").strip():
-        return _fail("transition 'submitting' -> 'stopped' requires --note confirming nothing was sent")
-
     if target_state in ("filling", "submitting"):
-        approvals = _current_approvals(journal)
-        if not approvals:
-            return _fail("no approval record for this packet — run apply.py approve first")
-        latest = approvals[-1]
-        current_sha = _sha256_file(packet_path)
-        if latest.get("packet_sha256") != current_sha:
-            return _fail("packet changed, approve again — run apply.py approve before continuing")
-        if latest.get("resume_sha256") != actual_resume_sha or (
-            journal.get("resume_sha256") and journal["resume_sha256"] != actual_resume_sha
-        ):
-            return _fail("resume changed since approval, approve again — run apply.py approve before continuing")
-        expected_letter_sha = str(latest.get("letter_sha256") or journal.get("letter_sha256") or "")
-        if actual_letter_sha != expected_letter_sha:
-            return _fail("letter changed since approval, approve again — run apply.py approve before continuing")
+        _, aerr = _check_approval_match(ws, packet_path, journal)
+        if aerr:
+            return _fail(aerr)
         profile_md = (ws / "profile.md").read_text(encoding="utf-8") if (ws / "profile.md").is_file() else ""
         platform = platforms.detect(str(fm.get("apply_url") or ""))
         merr = _check_mode_allowed(profile_md, platform, mode, day, warn=True)
@@ -1235,31 +1260,7 @@ def cmd_status(ws: Path, args) -> int:
     fm = parse_frontmatter(packet_path.read_text(encoding="utf-8", errors="replace")) if packet_path.is_file() else {}
     mode = str(fm.get("mode") or "")
     platform = str(fm.get("platform") or journal.get("platform", ""))
-    approvals = _current_approvals(journal)
-    if not approvals:
-        approval_str = "none"
-    elif not packet_path.is_file():
-        approval_str = "present (packet missing)"
-    else:
-        latest = approvals[-1]
-        if latest.get("packet_sha256") != _sha256_file(packet_path):
-            approval_str = "present (not matching)"
-        elif latest.get("resume_sha256") and (
-            not fm.get("resume")
-            or not (rpath := _safe_rel_path(ws, str(fm["resume"])))
-            or not rpath.is_file()
-            or _sha256_file(rpath) != latest["resume_sha256"]
-        ):
-            approval_str = "present (not matching)"
-        elif latest.get("letter_sha256") and (
-            not fm.get("letter")
-            or not (lpath := _safe_rel_path(ws, str(fm["letter"])))
-            or not lpath.is_file()
-            or _sha256_file(lpath) != latest["letter_sha256"]
-        ):
-            approval_str = "present (not matching)"
-        else:
-            approval_str = "present (matching)"
+    approval_str, _ = _check_approval_match(ws, packet_path, journal)
 
     print(f"state: {last_state}")
     print(f"mode: {mode}")

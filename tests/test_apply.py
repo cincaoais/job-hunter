@@ -459,7 +459,7 @@ def test_r7_empty_sources_fail_check(ws, capsys, source):
     packet = ws / "applications" / SLUG / "packet.md"
     packet.write_text(packet.read_text(encoding="utf-8").replace("| profile §1 | ready |", f"| {source} | ready |", 1), encoding="utf-8")
     out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
-    assert "empty or placeholder" in out
+    assert "not contained in" in out
 
 
 def test_r7_template_placeholder_standing_fails_check(ws, capsys):
@@ -473,7 +473,7 @@ def test_r7_template_placeholder_standing_fails_check(ws, capsys):
         encoding="utf-8",
     )
     out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
-    assert "empty or placeholder" in out
+    assert "not contained in" in out
 
 
 @pytest.mark.parametrize("bad_payload", [
@@ -513,9 +513,9 @@ def test_r7_journal_mode_override_and_non_resume_file_refused(ws, capsys):
 
     packet = ws / "applications" / SLUG / "packet.md"
     import hashlib
+    from _common import parse_frontmatter
     profile_sha = hashlib.sha256((ws / "profile.md").read_bytes()).hexdigest()
-    j2 = json.loads(journal_path.read_text(encoding="utf-8"))
-    old_sha = j2["resume_sha256"]
+    old_sha = parse_frontmatter(packet.read_text(encoding="utf-8"))["resume_sha256"]
     packet.write_text(
         packet.read_text(encoding="utf-8")
         .replace("resume: resumes/harbour-backend-v1.docx", "resume: profile.md")
@@ -597,3 +597,128 @@ def test_r7_orphan_files_without_journal_refused_on_start(ws, capsys):
     out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
     assert "attempt files exist without a journal; inspect applications/" in out
     assert (ws / "applications" / SLUG / "packet.md").is_file()
+
+
+def test_r8_event_stopped_always_reachable_after_rebuild_or_missing_hash(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+
+    (ws / "resumes" / "harbour-backend-v1.docx").write_bytes(b"rebuilt-docx-bytes")
+    code, out = _run(capsys, "event", "stopped", COMPANY, "--role", ROLE, "--note", "rebuilt resume")
+    assert code == 0, out
+
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    lines = [ln for ln in packet.read_text(encoding="utf-8").splitlines() if not ln.startswith("resume_sha256:")]
+    packet.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    code2, out2 = _run(capsys, "event", "stopped", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2
+
+
+def test_r8_rebuild_update_hash_and_reapprove_allows_filling(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+
+    import hashlib
+    from _common import parse_frontmatter
+    new_bytes = b"rebuilt-v2-docx"
+    (ws / "resumes" / "harbour-backend-v1.docx").write_bytes(new_bytes)
+    new_sha = hashlib.sha256(new_bytes).hexdigest()
+    packet = ws / "applications" / SLUG / "packet.md"
+    old_sha = parse_frontmatter(packet.read_text(encoding="utf-8"))["resume_sha256"]
+    packet.write_text(packet.read_text(encoding="utf-8").replace(old_sha, new_sha), encoding="utf-8")
+
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+    assert "approval: present (matching)" in _run(capsys, "status", COMPANY, "--role", ROLE)[1]
+    code, out = _run(capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert code == 0, out
+
+
+def test_r8_status_and_event_agree_when_approval_lacks_resume_sha256(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+
+    jpath = ws / "applications" / SLUG / "attempt.json"
+    j = json.loads(jpath.read_text(encoding="utf-8"))
+    j["approvals"][-1].pop("resume_sha256")
+    jpath.write_text(json.dumps(j, indent=2), encoding="utf-8")
+
+    assert "approval: present (not matching)" in _run(capsys, "status", COMPANY, "--role", ROLE)[1]
+    out = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "resume changed since approval" in out
+
+
+@pytest.mark.parametrize("section_body", [
+    "### Notes\n",
+    "---\n",
+])
+def test_r8_containment_rejects_subheading_and_hr_only_sections(ws, capsys, section_body):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    answers = ws / "answers.md"
+    answers.write_text(answers.read_text(encoding="utf-8") + f"\n## Custom\n{section_body}", encoding="utf-8")
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(
+        packet.read_text(encoding="utf-8").replace("| profile §1 | ready |", "| answers: Custom | ready |", 1),
+        encoding="utf-8",
+    )
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "not contained in" in out
+
+
+def test_r8_containment_allows_none_na_and_template_default_and_rejects_brackets(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    answers = ws / "answers.md"
+    answers.write_text(
+        answers.read_text(encoding="utf-8") + "\n## Restrictions\n- None\n\n## Secondary\n- N/A\n",
+        encoding="utf-8",
+    )
+    packet = ws / "applications" / SLUG / "packet.md"
+    base = packet.read_text(encoding="utf-8")
+    packet.write_text(
+        base
+        + "| 97 | Restrictions | text | None | answers: Restrictions | ready |\n"
+        + "| 98 | Secondary | text | N/A | answers: Secondary | ready |\n"
+        + "| 99 | Modes | text | manual | profile §3 | ready |\n",
+        encoding="utf-8",
+    )
+    code, out = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code == 0, out
+
+    packet.write_text(
+        base + "| 99 | Modes | text | [Your Name] | profile §1 | ready |\n",
+        encoding="utf-8",
+    )
+    out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "without a real Answer" in out2
+
+
+def test_r8_apply_modes_allowed_accepts_dated_format(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill (2026-12-02)")
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", "2026-12-02")
+    assert code == 0, out
+    assert "warning:" not in out
+
+
+@pytest.mark.parametrize("line", [
+    "not jobstreet (2026-12-02)",
+    "unknownboard (2026-12-02)",
+    "jobstreet (2026-12-02) except auto",
+])
+def test_r8_boards_accepted_rejects_prose_and_unknown_boards(ws, capsys, monkeypatch, line):
+    _patch_platform(monkeypatch, "jobstreet", verified_on="2026-12-02", terms_date="2026-12-02")
+    _set_posting_url(ws, "https://my.jobstreet.com/job/94655291")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill")
+    _set_profile_field(ws, "Boards accepted despite their terms", line)
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", "2026-12-02")
+    assert "Boards accepted despite their terms" in out
+    assert "warning:" in out
