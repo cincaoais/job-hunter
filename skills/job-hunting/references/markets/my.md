@@ -97,24 +97,27 @@ suggest a qualified professional (SKILL.md).
 ## 6. Statutory floors
 
 Purpose: recognize a below-floor offer or an illegal clause on sight. The
-Employment Act covers all employees since the 2022 amendments.
+Employment Act 1955 covers all employees in Peninsular Malaysia (and
+Labuan under P.U. (A) 400/2000) since the 2022 amendments (Act 265
+s.1(2)); Sabah and Sarawak are under their own Labour Ordinances
+(Cap. 67, Cap. 76).
 
 | Floor (Employment Act 1955, as amended 2022; the minimum wage has its own order) | Number |
 |---|---|
-| Minimum wage | RM1,700/month (from Feb 2025) |
+| Minimum wage | RM1,700/month (from Feb 2025; all employers from Aug 2025) |
 | Normal working hours | Max 45 h/week; OT paid ≥1.5× weekday (higher on rest days / public holidays) — OT provisions cover wages ≤ RM4,000 |
-| Annual leave | 8 / 12 / 16 days (tenure <2 / 2–5 / >5 years) |
+| Annual leave | 8 / 12 / 16 days (tenure <2 / 2 to <5 / ≥5 years) |
 | Sick leave | 14 / 18 / 22 days by same tenure, + 60 days hospitalization |
-| Public holidays | 11 gazetted minimum |
+| Public holidays | 11 gazetted minimum (EA 1955) |
 | Maternity / paternity | 98 days / 7 days (married fathers) |
 | Written contract | Required for employment beyond one month |
 
 | Contributions (EPF Act 1991; SOCSO and EIS under their own Acts) | Rate |
 |---|---|
-| EPF, SOCSO, EIS | EPF: employee 11%, employer 12–13%; SOCSO + EIS mandatory from day one — "no EPF during probation" is illegal |
-| EPF for foreign workers | Employee 2%, employer 2%, from October 2025 wages (unverified — look up before quoting) |
+| EPF, SOCSO, EIS | EPF: employee 11%, employer 12–13% (citizens/PRs under 60); SOCSO + EIS mandatory from day one — "no EPF during probation" is illegal |
+| EPF for foreign workers | Employee 2%, employer 2%, from October 2025 wages |
 
-**Gig work**: the Gig Workers Act is in force from 31 Mar 2026 (unverified — look up before quoting). A gig, platform or freelance arrangement is not an
+**Gig work**: the Gig Workers Act 2025 [Act 872] is in force from 31 Mar 2026 (P.U. (B) 122/2026, https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/3434493/PUB122_2026.pdf, as of 2026-12). A gig, platform or freelance arrangement is not an
 employment contract — check which law covers it before comparing offers.
 
 **Contract red flags** — employer keeps original certificates or passport
@@ -122,6 +125,8 @@ employment contract — check which law covers it before comparing offers.
 penalty; "basic" below minimum wage padded with commission; upfront
 payment for uniform, kit, or "training" (scam-adjacent); no written
 contract offered; EPF/SOCSO missing from the payslip.
+
+**Sources (as of 2026-12)**: Employment Act 1955 [Act 265] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf); Minimum Wages Order 2024 [P.U. (A) 376/2024] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/2541500/PUA%20376.pdf); EPF Act 1991 [Act 452] (https://lom.agc.gov.my/ilims/upload/portal/akta/LOM/EN/Act%20452.pdf), P.U. (A) 218/2022 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/1735922/PUA%20218.pdf), Act A1760 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2844030_BI/Act%20A1760-%20EMPLOYEES%20PROVIDED%20FUND%20%28AMENDMENT%29%20ACT%202025.pdf), and P.U. (B) 354/2025 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/3078035/PUB354_2025.pdf); Employees' Social Security Act 1969 [Act 4] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1703093_BI/Act%204%20Muktamad%20as%20at%201%20July%202021.pdf; RM6,000 ceiling under Act A1724 in https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BM/Akta%204%20(Dalam%20talian%202026).pdf); Employment Insurance System Act 2017 [Act 800] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1742141_BI/Act%20800%20FINAL.pdf; RM6,000 ceiling under Act A1725, https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/2368216_BI/Act%20A1725.pdf); Gig Workers Act 2025 [Act 872] (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3272166_BI/Act%20872%20-%20GIG%20WORKERS%20ACT%202025.pdf).
 
 ## 7. Probation & notice
 
@@ -134,11 +139,12 @@ contract offered; EPF/SOCSO missing from the payslip.
 
 | Situation | Notice |
 |---|---|
-| Contract silent — Employment Act s.12 default | 4 weeks (<2 years' service), 6 weeks (2–5 years), 8 weeks (>5 years) (Employment Act s.12) |
+| Contract silent — Employment Act s.12 default | 4 weeks (<2 years' service), 6 weeks (2 to <5 years), 8 weeks (≥5 years) (Employment Act s.12) |
 | During probation — typical contract | Often 1–2 weeks; if the contract is silent, the s.12 default still applies |
 | Confirmed — typical contract | ~1 month junior; 2–3 months senior or lead; 1–3 months common for professional and managerial roles |
 
 - The contract governs; buyout, leave and handover: `post-offer.md` §3.
+- **Source (as of 2026-12)**: Employment Act 1955 [Act 265] s.12 (https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf).
 
 ## 8. 13th month / bonus wording
 
@@ -148,7 +154,7 @@ contract offered; EPF/SOCSO missing from the payslip.
   labelled estimate in true annual comp (`offer-coach.md` §2).
 - Tech MNCs and startups often pay a performance bonus instead — worth
   asking at offer stage.
-- EPF applies to bonuses and the 13th month — they count as wages (unverified — look up before quoting). Rates on bonus pay are not compiled here; check KWSP's
+- EPF applies to bonuses and the 13th month — they count as wages (EPF Act 1991 [Act 452] s.2, https://lom.agc.gov.my/ilims/upload/portal/akta/LOM/EN/Act%20452.pdf; P.U. (A) 218/2022 Third Schedule Part A note, https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/1735922/PUA%20218.pdf, as of 2026-12). Rates on bonus pay are not compiled here; check KWSP's
   current table before computing true annual comp.
 
 ## 9. Work authorization signals
@@ -197,7 +203,7 @@ items below are practitioner norms; confirm locally with the recruiter.
   the interview stage the right is to decline gracefully, not to
   complain — and an interviewer who pushes hard is data about the
   employer. Once employed, EA s.69F gives JTK a route for discrimination
-  disputes (unverified — look up before quoting).
+  disputes (Employment Act 1955 [Act 265] s.69F, https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf, as of 2026-12).
 - Answer-and-pivot frame: `interview-prep.md` (Question banks, curveballs).
 - What does carry legal weight before signing: the §6 floors and
   contract red flags — EPF from day one, pay at or above the minimum
@@ -207,7 +213,7 @@ items below are practitioner norms; confirm locally with the recruiter.
 
 - Wage and Employment Act violations: Jabatan Tenaga Kerja (Labour
   Department, e-Aduan portal).
-- Unfair dismissal: Industrial Relations Department.
+- Unfair dismissal: Industrial Relations Department (Industrial Relations Act 1967 [Act 177] s.20 — 60-day filing limit, https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1690019_BI/010721_Act%20177_final.pdf, as of 2026-12).
 - Discrimination once employed: JTK under EA s.69F (§10).
 - Knowing these exist is usually enough leverage; for a real dispute, give
   general information and suggest a qualified professional (SKILL.md).
