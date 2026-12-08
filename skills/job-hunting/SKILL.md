@@ -39,7 +39,7 @@ it prints `mode: shared`:
    `~/.claude`; in shared mode, never save a fact about a person to memory.
 
 Then run `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py where`; it resolves
-`JOB_HUNT_DIR` → shared person (`JH_PERSON` or session binding) →
+`JOB_HUNT_DIR` → in shared mode the selected person (or exits 2) → else
 `./job-hunt/` → `~/job-hunt` and prints the path. If it prints a warning,
 show it and stop before writing anything.
 

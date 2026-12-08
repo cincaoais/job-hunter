@@ -49,7 +49,7 @@ def write_text_atomic(path: Path, text: str) -> None:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+\Z")
 
 
 def main_checkout_root() -> Path | None:
@@ -58,16 +58,19 @@ def main_checkout_root() -> Path | None:
         r = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
              "--show-toplevel", "--git-common-dir"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
     except OSError:
         return None
-    if r.returncode != 0:
+    if r.returncode != 0 or not r.stdout:
         return None
     lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
     if len(lines) != 2:
         return None
-    if Path(lines[0]).resolve() != root:
+    try:
+        if not os.path.samefile(Path(lines[0]), root):
+            return None
+    except OSError:
         return None
     return Path(lines[1]).resolve().parent
 
@@ -90,7 +93,7 @@ def person_dir(slug: str, root: Path | None = None) -> Path | None:
 
 
 def session_binding_path(session_id: str, root: Path | None = None) -> Path | None:
-    if not session_id or not SESSION_ID_RE.match(session_id):
+    if not session_id or not SESSION_ID_RE.fullmatch(session_id):
         return None
     root = people_root() if root is None else root
     if root is None:
