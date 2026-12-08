@@ -815,3 +815,110 @@ def test_r9_containment_requires_whole_word_tokens(ws, capsys):
     packet.write_text(base.replace("| Arif Rahman | profile §1 | ready |", "| a | profile §1 | ready |"), encoding="utf-8")
     out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
     assert "Full name" in out2
+
+
+def test_r11_screening_questions_require_exact_heading_match(ws, capsys):
+    _set_posting_url(
+        ws,
+        "https://careers.harbourpayments.example/jobs/senior-backend-engineer",
+        screening_questions=[
+            "What is your current salary?",
+            "Do you require visa sponsorship to work in Singapore?",
+        ],
+    )
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    by_q = {r["Question as the form shows it"]: r for r in rows}
+    assert by_q["What is your current salary?"]["Status"] == "needs-input"
+    assert by_q["What is your current salary?"]["Answer"] == ""
+    assert by_q["Do you require visa sponsorship to work in Singapore?"]["Status"] == "needs-input"
+    assert by_q["Do you require visa sponsorship to work in Singapore?"]["Answer"] == ""
+
+    shutil.rmtree(ws / "applications" / SLUG)
+    answers = ws / "answers.md"
+    answers.write_text(
+        answers.read_text(encoding="utf-8") + "\n## What is your current salary?\n- RM 9,500\n",
+        encoding="utf-8",
+    )
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    _, rows2 = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    by_q2 = {r["Question as the form shows it"]: r for r in rows2}
+    assert by_q2["What is your current salary?"]["Status"] == "ready"
+    assert by_q2["What is your current salary?"]["Answer"] == "RM 9,500"
+    assert by_q2["What is your current salary?"]["Source"] == "answers: What is your current salary?"
+    assert by_q2["Do you require visa sponsorship to work in Singapore?"]["Status"] == "needs-input"
+
+
+def test_r11_heading_names_case_insensitive_in_start_and_check(ws, capsys):
+    answers = ws / "answers.md"
+    answers.write_text(
+        answers.read_text(encoding="utf-8").replace("## Standing form answers", "## Standing Form Answers"),
+        encoding="utf-8",
+    )
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    code, out = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code == 0, out
+
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(
+        packet.read_text(encoding="utf-8")
+        .replace("answers: Work authorization", "answers: work authorization")
+        .replace("answers: Expected salary", "answers: EXPECTED SALARY"),
+        encoding="utf-8",
+    )
+    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2
+
+
+@pytest.mark.parametrize("setup_fn, row_q", [
+    (lambda w: _replace_answers_section(w, "Notice period / earliest start", "+ **Notice period:** (e.g. 1 month)"), "Notice period"),
+    (lambda w: _replace_answers_section(w, "Notice period / earliest start", "1. **Notice period:** (TBD)"), "Notice period"),
+    (lambda w: _replace_answers_section(w, "Notice period / earliest start", "- Notice period:"), "Notice period"),
+    (lambda w: _set_profile_field(w, "Name", "..."), "Full name"),
+    (lambda w: _set_profile_field(w, "Name", "--"), "Full name"),
+    (lambda w: _set_profile_field(w, "Name", "?"), "Full name"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ...\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** --\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ?\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
+])
+def test_r11_unfilled_prompts_and_punctuation_become_needs_input(ws, capsys, setup_fn, row_q):
+    setup_fn(ws)
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    target = next(r for r in rows if r["Question as the form shows it"] == row_q)
+    assert target["Status"] == "needs-input"
+    assert target["Answer"] == ""
+
+
+def test_r11_nfc_normalization_and_currency_tokens(ws, capsys):
+    _replace_answers_section(
+        ws,
+        "Expected salary",
+        "| Market | Single number | Range |\n|---|---|---|\n| MY | RM 8,000 | RM 7,500–9,000 |\n| SG | S$6,500 | S$6,000–7,000 |",
+    )
+    _replace_answers_section(ws, "Notice period / earliest start", "- café, résumé")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+
+    packet = ws / "applications" / SLUG / "packet.md"
+    base = packet.read_text(encoding="utf-8")
+
+    for bad_salary in ("$8,000", "$6,500", "£8,000", "€8,000"):
+        packet.write_text(base.replace("| RM 8,000 | answers: Expected salary |", f"| {bad_salary} | answers: Expected salary |"), encoding="utf-8")
+        out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+        assert "Expected salary" in out
+
+    packet.write_text(base.replace("| RM 8,000 | answers: Expected salary |", "| S$6,500 | answers: Expected salary |"), encoding="utf-8")
+    assert _run(capsys, "check", COMPANY, "--role", ROLE)[0] == 0
+
+    packet.write_text(
+        base.replace("| café, résumé | answers: Notice period / earliest start |", "| cafe\u0301, re\u0301sume\u0301 | answers: Notice period / earliest start |"),
+        encoding="utf-8",
+    )
+    assert _run(capsys, "check", COMPANY, "--role", ROLE)[0] == 0
+
+
+def test_r11_find_resume_build_strips_resumes_prefix_case_insensitively(ws, capsys):
+    pipe = ws / "pipeline.md"
+    pipe.write_text(pipe.read_text(encoding="utf-8").replace("harbour-backend-v1.md", "Resumes/harbour-backend-v1.docx"), encoding="utf-8")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    assert _run(capsys, "check", COMPANY, "--role", ROLE)[0] == 0
