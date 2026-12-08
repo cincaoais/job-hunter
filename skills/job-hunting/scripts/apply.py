@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -69,7 +70,8 @@ STANDING_ROWS = (
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _BRACKET_PLACEHOLDER_RE = re.compile(r"^\s*\[[^\[\]]*\]\s*$")
-_FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)(?:[:?]\*\*|\*\*[:?])\s*(?P<value>.*)$")
+_FIELD_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s*\*\*(?P<label>[^*]+?)(?:[:?]\*\*|\*\*[:?])\s*(?P<value>.*)$")
+_PLAIN_FIELD_RE = re.compile(r"^[^:]+:\s*(.*)$")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
 _POSTING_NOTE_RE = re.compile(r"\bPosting:\s*([^\s;]+)", re.I)
@@ -100,9 +102,10 @@ def _is_unfilled_prompt(value: str | None) -> bool:
     v = (value or "").strip()
     return (
         not v
-        or (v.startswith("(") and v.endswith(")"))
+        or bool(re.fullmatch(r"\([^()]+\)", v))
         or bool(_BRACKET_PLACEHOLDER_RE.fullmatch(v))
         or v.lower() in {"tbd", "-", "—"}
+        or not _tokenize(v)
     )
 
 
@@ -246,7 +249,8 @@ def _profile_fields(section_body: str) -> dict[str, str]:
 
 
 def _tokenize(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+", text.casefold())
+    norm = unicodedata.normalize("NFC", text).casefold()
+    return re.findall(r"[a-z]{1,2}[$£€]|[^\W_]+|[$£€]", norm)
 
 
 def _clean_md_line(s: str) -> str:
@@ -281,6 +285,10 @@ def _source_chunks(body: str) -> list[str]:
             i += 1
             continue
         cleaned = _clean_md_line(s)
+        pm = _PLAIN_FIELD_RE.match(cleaned)
+        if pm and _is_unfilled_prompt(pm.group(1)):
+            i += 1
+            continue
         if cleaned and not _is_unfilled_prompt(cleaned):
             chunks.append(cleaned)
         i += 1
@@ -513,7 +521,7 @@ def _find_resume_build(ws: Path, row: dict) -> Path | None:
     p = Path(raw)
     if p.is_absolute():
         return None
-    rel = Path(*p.parts[1:]) if p.parts and p.parts[0] == "resumes" else p
+    rel = Path(*p.parts[1:]) if p.parts and p.parts[0].lower() == "resumes" else p
     base = _safe_rel_path(ws, str(Path("resumes") / rel))
     if base is None:
         return None
@@ -581,31 +589,46 @@ def _extract_answers_section_value(heading: str, body: str) -> str:
     return candidate if _tokens_contained(candidate, chunks) else ""
 
 
-def _match_answers_heading(question: str, answers_sections: dict[str, str]) -> tuple[str, str] | None:
-    q = _norm_label(question)
-    by_lower = {k.lower(): (k, v) for k, v in answers_sections.items()}
-    if q in by_lower:
-        k, v = by_lower[q]
-        if k.lower() not in {"standing form answers", "star stories", "project walk-throughs", "essay prompts", "references"}:
-            return k, v
-    hints = (
-        (("expected salary", "salary expectation", "salary"), "expected salary"),
-        (("notice period", "earliest start", "start date"), "notice period"),
-        (("work authorization", "work authorisation", "legally authorised", "legally authorized", "visa", "sponsorship"), "work authorization"),
-        (("relocate", "relocation"), "relocation"),
-        (("why leaving", "leaving your"), "why leaving"),
-    )
-    for triggers, target in hints:
-        if any(t in q for t in triggers):
-            for low, pair in by_lower.items():
-                if low == target or low.startswith(target):
-                    return pair
+_NON_QUESTION_HEADINGS = frozenset({
+    "standing form answers",
+    "star stories",
+    "project walk-throughs",
+    "essay prompts",
+    "references",
+})
+
+
+def _norm_heading(text: str) -> str:
+    return " ".join((text or "").split()).rstrip("?!.:,;").strip().casefold()
+
+
+def _match_fixed_answers_heading(label: str, answers_sections: dict[str, str]) -> tuple[str, str] | None:
+    target = label.strip().casefold()
+    by_lower = {k.strip().casefold(): (k, v) for k, v in answers_sections.items()}
+    if target in by_lower:
+        return by_lower[target]
+    if target == "notice period":
+        for low, pair in by_lower.items():
+            if low.startswith("notice period"):
+                return pair
+    return None
+
+
+def _match_exact_answers_heading(question: str, answers_sections: dict[str, str]) -> tuple[str, str] | None:
+    q = _norm_heading(question)
+    if not q:
+        return None
+    for heading, body in answers_sections.items():
+        if heading.strip().casefold() in _NON_QUESTION_HEADINGS:
+            continue
+        if _norm_heading(heading) == q:
+            return heading, body
     return None
 
 
 def _find_standing_answers(answers_sections: dict[str, str]) -> tuple[str | None, dict[str, str]]:
     for heading, body in answers_sections.items():
-        if heading.strip().lower() == "standing form answers":
+        if heading.strip().casefold() == "standing form answers":
             fields = _profile_fields(body)
             cleaned = {k: v for k, v in fields.items() if not _is_unfilled_prompt(v)}
             return heading, cleaned
@@ -669,16 +692,28 @@ def _build_packet(
     ]
 
     packet_rows: list[dict[str, str]] = []
+    profile_sections = _profile_section_map(profile_md)
+    answers_sections = _extract_sections(answers_md)
+    pinned_files = {resume_rel}
+    if letter_rel:
+        pinned_files.add(letter_rel)
 
     def add_row(question: str, field_type: str, answer: str, source: str, status: str) -> None:
-        packet_rows.append({
+        row_data = {
             "#": str(len(packet_rows) + 1),
             "Question as the form shows it": question,
             "Field type": field_type,
             "Answer": answer,
             "Source": source,
             "Status": status,
-        })
+        }
+        if status in ("ready", "standing") and _validate_packet_row(
+            row_data, pinned_files, profile_sections, answers_sections
+        ):
+            row_data["Answer"] = ""
+            row_data["Source"] = ""
+            row_data["Status"] = "needs-input"
+        packet_rows.append(row_data)
 
     name, email, phone = _extract_contact(profile_md)
     for label, val in (("Full name", name), ("Email", email), ("Phone", phone)):
@@ -691,13 +726,12 @@ def _build_packet(
     if letter_rel:
         add_row("Cover letter", "file", letter_rel, letter_rel, "ready")
 
-    answers_sections = _extract_sections(answers_md)
     for label, field_type in (
         ("Work authorization", "text"),
         ("Expected salary", "text"),
         ("Notice period", "text"),
     ):
-        matched = _match_answers_heading(label, answers_sections)
+        matched = _match_fixed_answers_heading(label, answers_sections)
         if matched:
             exact_h, body = matched
             ans = _extract_answers_section_value(exact_h, body)
@@ -712,7 +746,7 @@ def _build_packet(
         if _PERSON_ONLY_RE.search(question):
             add_row(question, "text", "", "", "person-only")
             continue
-        matched = _match_answers_heading(question, answers_sections)
+        matched = _match_exact_answers_heading(question, answers_sections)
         if matched:
             exact_h, body = matched
             ans = _extract_answers_section_value(exact_h, body)
@@ -832,14 +866,56 @@ def _validate_source(
         return None
     if s.lower().startswith("answers:"):
         heading = s.split(":", 1)[1].strip()
-        if not heading or heading not in answers_sections:
+        by_lower = {k.strip().casefold(): v for k, v in answers_sections.items()}
+        if not heading or heading.casefold() not in by_lower:
             return f"Source {s!r} refers to missing heading in answers.md"
-        if answer.strip() and not _tokens_contained(answer, _source_chunks(answers_sections[heading])):
+        if answer.strip() and not _tokens_contained(answer, _source_chunks(by_lower[heading.casefold()])):
             return f"Answer is not contained in {s!r}"
         return None
     if field_type.strip().lower() == "file" and s in pinned_files and answer.strip() == s:
         return None
     return f"Source {s!r} must be 'profile §N', 'answers: <heading>', or a pinned file for a 'file' row"
+
+
+def _validate_packet_row(
+    row: dict,
+    pinned_files: set[str],
+    profile_sections: dict[str, str],
+    answers_sections: dict[str, str],
+    idx: int = 1,
+) -> str | None:
+    num = (row.get("#") or str(idx)).strip()
+    question = (row.get("Question as the form shows it") or "").strip()
+    label = f"row {num} ({question})" if question else f"row {num}"
+    field_type = (row.get("Field type") or "").strip()
+    status = (row.get("Status") or "").strip()
+    answer = (row.get("Answer") or "").strip()
+    source = (row.get("Source") or "").strip()
+    if status not in VALID_STATUSES:
+        return f"{label} has invalid Status {status!r}"
+    if status == "needs-input":
+        return f"{label} is needs-input — fill it in profile.md or answers.md and update the packet"
+    if status == "person-only":
+        if answer:
+            return f"{label} is person-only and must have no Answer"
+        if source:
+            serr = _validate_source(source, "", field_type, pinned_files, profile_sections, answers_sections)
+            if serr:
+                return f"{label}: {serr}"
+        return None
+    if not answer or _is_bracket_placeholder(answer):
+        return f"{label} is {status} without a real Answer"
+    if status == "standing":
+        is_standing_src = (
+            source.lower().startswith("answers:")
+            and source.split(":", 1)[1].strip().casefold() == "standing form answers"
+        )
+        if not is_standing_src:
+            return f"{label} is standing and must cite 'answers: Standing form answers' (got {source!r})"
+    serr = _validate_source(source, answer, field_type, pinned_files, profile_sections, answers_sections)
+    if serr:
+        return f"{label}: {serr}"
+    return None
 
 
 def _packet_frontmatter(packet_path: Path) -> tuple[dict | None, str | None]:
@@ -955,32 +1031,9 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
         pinned_files.add(letter_rel)
 
     for idx, row in enumerate(rows, 1):
-        num = (row.get("#") or str(idx)).strip()
-        question = (row.get("Question as the form shows it") or "").strip()
-        label = f"row {num} ({question})" if question else f"row {num}"
-        field_type = (row.get("Field type") or "").strip()
-        status = (row.get("Status") or "").strip()
-        answer = (row.get("Answer") or "").strip()
-        source = (row.get("Source") or "").strip()
-        if status not in VALID_STATUSES:
-            return f"{label} has invalid Status {status!r}"
-        if status == "needs-input":
-            return f"{label} is needs-input — fill it in profile.md or answers.md and update the packet"
-        if status == "person-only":
-            if answer:
-                return f"{label} is person-only and must have no Answer"
-            if source:
-                serr = _validate_source(source, "", field_type, pinned_files, profile_sections, answers_sections)
-                if serr:
-                    return f"{label}: {serr}"
-            continue
-        if not answer or _is_bracket_placeholder(answer):
-            return f"{label} is {status} without a real Answer"
-        if status == "standing" and source != "answers: Standing form answers":
-            return f"{label} is standing and must cite 'answers: Standing form answers' (got {source!r})"
-        serr = _validate_source(source, answer, field_type, pinned_files, profile_sections, answers_sections)
-        if serr:
-            return f"{label}: {serr}"
+        err = _validate_packet_row(row, pinned_files, profile_sections, answers_sections, idx=idx)
+        if err:
+            return err
     return None
 
 
