@@ -36,17 +36,17 @@ and submits. Precedence: **what the person pastes from the live form beats any s
 ## A question the packet lacks
 
 1. Ask the person to paste the exact question from the form and give the answer.
-2. Save the true answer, source, and date in `answers.md` (or `profile.md`) first.
-3. Update `packet.md` in place (`Answer`, `Source`, `Status`) and run `apply.py check`, then print it in place.
+2. Save the true answer, source, and date under an H2 heading in `answers.md` (or in `profile.md`) first.
+3. Update `packet.md` in place: set `Source` to `answers: <heading>` (or `profile §N`), copy `Answer` verbatim from that section, set `Status`, and run `apply.py check`, then print it in place.
 - Knockout questions get the honest answer (`answer-bank.md` §4).
 
 ## Did it go in?
 
 - Ask "Did it go in?" and accept only a signal the person saw themselves
   (the platform sheet's confirmation screen or applied-jobs list, or an on-page/email confirmation).
-- Confirmed → `sh ${CLAUDE_SKILL_DIR}/scripts/jh apply.py event sent "<company>"` (moves the row to `applied`).
+- Confirmed → `sh ${CLAUDE_SKILL_DIR}/scripts/jh apply.py event sent "<company>" [--role "<role>"]` (moves the row to `applied`).
 - Not sent / abandoned → ask what the last screen said and run
-  `sh ${CLAUDE_SKILL_DIR}/scripts/jh apply.py event stopped "<company>" --note "<reason>"`.
+  `sh ${CLAUDE_SKILL_DIR}/scripts/jh apply.py event stopped "<company>" [--role "<role>"] --note "<reason>"`.
 
 ## What the agent never does
 
