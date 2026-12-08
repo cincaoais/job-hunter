@@ -761,17 +761,18 @@ def recorded_mcf_rows_with_a_stale_one():
     return rows
 
 
-@pytest.mark.parametrize("flags,titles,window", [
+@pytest.mark.parametrize("flags,titles,window,days", [
     ([], ["Senior Software Development Engineer (Medical)", "Principal Software Design Engineer (Medical)",
-          "Senior/Software Engineer, Lead", "Software Design Engineer (Automation)"], "last 30 days"),
-    (["--days", "2"], ["Senior Software Development Engineer (Medical)"], "last 2 days"),
+          "Senior/Software Engineer, Lead", "Software Design Engineer (Automation)"], "last 30 days", 30),
+    (["--days", "2"], ["Senior Software Development Engineer (Medical)"], "last 2 days", 2),
+    (["--days", "1"], ["Senior Software Development Engineer (Medical)"], "last day", 1),
 ])
 def test_search_defaults_to_a_30_day_window_and_days_still_narrows(
-        workspace, monkeypatch, capsys, flags, titles, window):
+        workspace, monkeypatch, capsys, flags, titles, window, days):
     r = search_with(workspace, monkeypatch, capsys, jobs=recorded_mcf_rows_with_a_stale_one(),
                     argv=["--keywords", "software engineer", "--country", "SG",
                           "--sources", "mcf", "--no-seen", *flags])
     assert sorted(table_titles(r.out)) == sorted(titles)
     assert "Legacy Software Engineer" not in r.out
     assert window in r.out
-    assert r.board.calls[0]["days"] == (2 if flags else 30)
+    assert r.board.calls[0]["days"] == days

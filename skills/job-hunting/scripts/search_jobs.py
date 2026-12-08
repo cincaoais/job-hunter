@@ -523,7 +523,8 @@ def render_markdown(jobs: list[dict], knocked: list, *, sources=None,
     noun = "posting" if count == 1 else "postings"
     headline = f"{count} new {noun}" if count else "0 new since last run"
     tail = f"{len(knocked)} knocked out, {seen_before} seen before"
-    window = f" · last {days} days" if days else ""
+    window = (" · last day" if days == 1
+              else f" · last {days} days" if days else "")
     out = [f"## {headline} ({tail}){window}", ""]
     if jobs:
         shown = jobs[:limit] if limit else jobs

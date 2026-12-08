@@ -53,7 +53,8 @@ Never answer from memory: listings and salaries change daily.
 `search_jobs.py --markdown` prints:
 
 - `## N new postings (M knocked out, S seen before)`; one result prints
-  `## 1 new posting`, none prints `## 0 new since last run`, same tail
+  `## 1 new posting`, none prints `## 0 new since last run`, same tail, and
+  the window follows as ` · last 30 days` (` · last day` for one day)
 - the main table `# | Posted | Source | Company | Role | Location / mode |
   Salary | Link` — on-role titles first, neighbours after; in each, fresh
   first, then salary, then board priority, never fit: §6 adds the fit columns.
