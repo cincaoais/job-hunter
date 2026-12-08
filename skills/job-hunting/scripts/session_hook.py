@@ -13,13 +13,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _common import list_people, people_root, person_dir, session_binding_path, use_utf8_output
 
-_PEOPLE_REF_RE = re.compile(r"(?<![A-Za-z0-9_.-])people[/\\]([^/\\\s\"';&|)]+)")
+_PEOPLE_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])people[/\\]([^/\\\s\"';&|)]+)",
+    re.IGNORECASE if os.name == "nt" else 0,
+)
 _JH_CALL_RE = re.compile(r"(?:^|[\s\"'=/\\])scripts[/\\]jh(?:[\"']|\s|$)")
 _SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||[;\n|]")
 
 
+def _case_key(s: str) -> str:
+    return s.casefold() if os.name == "nt" else s
+
+
 def _norm_path(p: Path) -> Path:
-    return Path(os.path.normcase(str(p)))
+    s = os.path.normcase(str(p))
+    if os.name == "nt":
+        if s.startswith("\\\\?\\unc\\"):
+            s = "\\\\" + s[8:]
+        elif s.startswith("\\\\?\\"):
+            s = s[4:]
+    return Path(s)
 
 
 def _split_tokens(text: str) -> list[str]:
@@ -37,7 +50,11 @@ def _bound_slug(root: Path, payload: dict) -> str | None:
     binding = session_binding_path(session_id, root=root)
     if binding is None or not binding.is_file():
         return None
-    lines = binding.read_text(encoding="utf-8").splitlines()
+    try:
+        text = binding.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = text.splitlines()
     slug = lines[0].strip() if lines else ""
     if not slug:
         return None
@@ -75,14 +92,14 @@ def decide(
         except ValueError:
             return True, ""
         parts = rel.parts
-        if parts and parts[0] == ".sessions":
+        if parts and _case_key(parts[0]) == ".sessions":
             return False, "cannot access session bindings under people/.sessions/"
         if not bound_slug:
             return False, "no person selected: ask who this session is for"
         if not parts:
             return False, f"this session works for {bound_slug}, and the path is not inside people/{bound_slug}/"
         target_slug = parts[0]
-        if target_slug == os.path.normcase(bound_slug):
+        if _case_key(target_slug) == _case_key(bound_slug):
             return True, ""
         return False, f"this session works for {bound_slug}, and the path belongs to {target_slug}"
 
@@ -90,11 +107,13 @@ def decide(
         cmd = tool_input.get("command")
         if not cmd or not isinstance(cmd, str):
             return True, ""
+        existing = {_case_key(p) for p in list_people(Path(people_root))}
+        bound_key = _case_key(bound_slug) if bound_slug else None
         for match in _PEOPLE_REF_RE.finditer(cmd):
-            mentioned = match.group(1)
+            mentioned = _case_key(match.group(1))
             if mentioned == ".sessions":
                 return False, "cannot access session bindings under people/.sessions/"
-            if bound_slug and os.path.normcase(mentioned) != os.path.normcase(bound_slug):
+            if bound_key and mentioned != bound_key and mentioned in existing:
                 return False, f"this session works for {bound_slug}, and the command names people/{mentioned}/"
         for seg in _SEGMENT_SPLIT_RE.split(cmd):
             m = _JH_CALL_RE.search(seg)
@@ -113,7 +132,8 @@ def decide(
 
 
 def _read_stdin_json() -> dict:
-    raw = sys.stdin.read()
+    stream = getattr(sys.stdin, "buffer", None)
+    raw = stream.read().decode("utf-8") if stream is not None else sys.stdin.read()
     if not raw.strip():
         return {}
     data = json.loads(raw)

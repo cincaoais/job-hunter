@@ -39,7 +39,7 @@ Preconditions:
   `env -u JOB_HUNT_DIR -u JH_PERSON HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" sh "$JH" people.py use alice --session verify-s1` (exit 0, `Working for: alice (...)`).
   `env -u JOB_HUNT_DIR -u JH_PERSON HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" sh "$JH" people.py use bob --session verify-s1` (exit 2, `this session works for alice: start a new session for bob`).
 - **Deny an `Edit` on the other person's profile.** Run:
-  `printf '{"session_id":"verify-s1","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"people/bob/profile.md"}}\n' "$CLONE" | env -u JOB_HUNT_DIR -u JH_PERSON HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" sh "$JH" session_hook.py guard`
+  `CLONE_CWD=$(cygpath -m "$CLONE" 2>/dev/null || printf '%s' "$CLONE"); printf '{"session_id":"verify-s1","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"people/bob/profile.md"}}\n' "$CLONE_CWD" | env -u JOB_HUNT_DIR -u JH_PERSON HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" sh "$JH" session_hook.py guard`
   Exit 0, stdout JSON has `"permissionDecision": "deny"` and `"permissionDecisionReason": "this session works for alice, and the path belongs to bob"`.
 - **Clean up.** Run `rm -rf "$S"`.
 

@@ -85,7 +85,8 @@ def test_decide_guard_table(tmp_path, shared, tool_name, input_fn, bound, expect
     repo.mkdir()
     people_root = repo / "people" if shared else None
     if people_root is not None:
-        people_root.mkdir()
+        (people_root / "alice").mkdir(parents=True)
+        (people_root / "bob").mkdir(parents=True)
     allow, reason = sh.decide(tool_name, input_fn(repo), people_root, bound, cwd=repo)
     assert allow is expected_allow
     for term in expected_terms:
@@ -96,11 +97,55 @@ def test_decide_guard_table(tmp_path, shared, tool_name, input_fn, bound, expect
 def test_decide_case_insensitive_on_windows(tmp_path):
     repo = tmp_path / "Repo"
     people_root = repo / "People"
-    people_root.mkdir(parents=True)
+    (people_root / "alice").mkdir(parents=True)
+    (people_root / "bob").mkdir(parents=True)
     allow_same, _ = sh.decide("Edit", {"file_path": str(repo / "people" / "Alice" / "profile.md")}, people_root, "alice", cwd=repo)
     assert allow_same is True
     allow_other, reason = sh.decide("Edit", {"file_path": str(repo / "people" / "BOB" / "profile.md")}, people_root, "alice", cwd=repo)
     assert allow_other is False
+    assert "alice" in reason and "bob" in reason
+
+
+@pytest.mark.skipif(os.name != "nt", reason="case-insensitive Bash people/ matching applies on Windows")
+@pytest.mark.parametrize("cmd, bound, expected_terms", [
+    ("cat PEOPLE/bob/profile.md", "alice", ("alice", "bob")),
+    ("type People\\Bob\\profile.md", "alice", ("alice", "bob")),
+    ("cat people/.SESSIONS/s1", None, (".sessions",)),
+])
+def test_decide_bash_case_insensitive_on_windows(tmp_path, cmd, bound, expected_terms):
+    repo = tmp_path / "repo"
+    people_root = repo / "people"
+    (people_root / "alice").mkdir(parents=True)
+    (people_root / "bob").mkdir(parents=True)
+    allow, reason = sh.decide("Bash", {"command": cmd}, people_root, bound, cwd=repo)
+    assert allow is False
+    for term in expected_terms:
+        assert term in reason
+
+
+@pytest.mark.parametrize("cmd", [
+    "sh skills/job-hunting/scripts/jh fetch_posting.py https://company.com/people/operations",
+    'grep "people/culture" postings/acme.md',
+])
+def test_decide_bash_allows_non_person_people_paths(tmp_path, cmd):
+    repo = tmp_path / "repo"
+    people_root = repo / "people"
+    (people_root / "alice").mkdir(parents=True)
+    (people_root / "bob").mkdir(parents=True)
+    allow, reason = sh.decide("Bash", {"command": cmd}, people_root, "alice", cwd=repo)
+    assert allow is True
+    assert reason == ""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="extended-length \\\\?\\ prefix is Windows-specific")
+def test_decide_extended_length_path_on_windows(tmp_path):
+    repo = tmp_path / "repo"
+    people_root = repo / "people"
+    (people_root / "alice").mkdir(parents=True)
+    (people_root / "bob").mkdir(parents=True)
+    ext_bob = "\\\\?\\" + str((people_root / "bob" / "profile.md").resolve())
+    allow, reason = sh.decide("Edit", {"file_path": ext_bob}, people_root, "alice", cwd=repo)
+    assert allow is False
     assert "alice" in reason and "bob" in reason
 
 
@@ -175,6 +220,66 @@ def test_guard_cli_allow_and_deny(shared_repo):
     assert out["permissionDecision"] == "deny"
     assert "alice" in out["permissionDecisionReason"]
     assert "bob" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("dirname", ["café_repo", "丁_repo"])
+def test_guard_cli_utf8_non_ascii_cwd_with_pythonutf8_zero(tmp_path, dirname):
+    if shutil.which("git") is None:
+        pytest.skip("git not installed")
+    repo = tmp_path / dirname
+    home = tmp_path / "home"
+    home.mkdir()
+    shutil.copytree(
+        SRC_SKILL,
+        repo / "skills" / "job-hunting",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    for name in ("Alice", "Bob"):
+        subprocess.run(
+            [sys.executable, str(scripts / "people.py"), "add", name],
+            cwd=repo, env=_clean_env(home), check=True, capture_output=True, text=True, encoding="utf-8",
+        )
+    subprocess.run(
+        [sys.executable, str(scripts / "people.py"), "use", "alice", "--session", "s1"],
+        cwd=repo, env=_clean_env(home), check=True, capture_output=True, text=True, encoding="utf-8",
+    )
+    payload_bytes = json.dumps({
+        "session_id": "s1",
+        "cwd": str(repo),
+        "tool_name": "Edit",
+        "tool_input": {"file_path": "people/bob/profile.md"},
+    }, ensure_ascii=False).encode("utf-8")
+    r = subprocess.run(
+        [sys.executable, str(scripts / "session_hook.py"), "guard"],
+        input=payload_bytes,
+        cwd=repo,
+        env=_clean_env(home, PYTHONUTF8="0"),
+        capture_output=True,
+    )
+    assert r.returncode == 0
+    out = json.loads(r.stdout.decode("utf-8"))["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "alice" in out["permissionDecisionReason"] and "bob" in out["permissionDecisionReason"]
+
+
+def test_guard_cli_corrupt_binding_file_treated_as_unbound(shared_repo):
+    repo, scripts, home = shared_repo
+    sessions = repo / "people" / ".sessions"
+    sessions.mkdir(parents=True, exist_ok=True)
+    (sessions / "corrupt-sess").write_bytes(b"\xff\xfe\x81")
+    payload = json.dumps({
+        "session_id": "corrupt-sess",
+        "cwd": str(repo),
+        "tool_name": "Edit",
+        "tool_input": {"file_path": "people/bob/profile.md"},
+    })
+    r = _run_hook(scripts, home, repo, "guard", payload)
+    assert r.returncode == 0
+    out = json.loads(r.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "no person selected" in out["permissionDecisionReason"]
 
 
 def test_guard_allows_on_malformed_stdin(shared_repo):
