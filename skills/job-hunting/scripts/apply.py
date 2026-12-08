@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
     _FRONTMATTER_RE,
     _is_separator_line,
+    _split_row,
     interview_slug,
     parse_frontmatter,
     read_table,
@@ -68,7 +69,7 @@ STANDING_ROWS = (
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _BRACKET_PLACEHOLDER_RE = re.compile(r"^\s*\[[^\[\]]*\]\s*$")
-_FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.*)$")
+_FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)(?:[:?]\*\*|\*\*[:?])\s*(?P<value>.*)$")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
 _POSTING_NOTE_RE = re.compile(r"\bPosting:\s*([^\s;]+)", re.I)
@@ -240,34 +241,59 @@ def _profile_fields(section_body: str) -> dict[str, str]:
     for line in section_body.splitlines():
         m = _FIELD_RE.match(line)
         if m:
-            fields[_norm_label(m.group("label"))] = m.group("value").strip()
+            fields[_norm_label(m.group("label"))] = m.group("value").replace("**", "").strip()
     return fields
 
 
-def _normalize_source_text(body: str) -> str:
+def _tokenize(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+def _clean_md_line(s: str) -> str:
+    s = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", s).strip()
+    s = s.replace("**", "")
+    return " ".join(s.split())
+
+
+def _source_chunks(body: str) -> list[str]:
     lines = body.replace("\r\n", "\n").splitlines()
     chunks: list[str] = []
-    for i, raw_line in enumerate(lines):
-        s = raw_line.strip()
+    i = 0
+    while i < len(lines):
+        s = lines[i].strip()
         if not s or s.startswith(">") or re.match(r"^#{1,6}\s+", s) or re.match(r"^(?:[-*_]\s*){3,}$", s):
+            i += 1
             continue
-        if _is_separator_line(s):
+        if i + 1 < len(lines) and s.startswith("|") and _is_separator_line(lines[i + 1]):
+            i += 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [" ".join(c.replace("**", "").split()) for c in _split_row(lines[i])]
+                kept = [c for c in cells if c and not _is_unfilled_prompt(c)]
+                if kept:
+                    chunks.append(" ".join(kept))
+                i += 1
             continue
-        if s.startswith("|"):
-            if i + 1 < len(lines) and _is_separator_line(lines[i + 1]):
-                continue
-            cleaned = s.replace("\\|", " ").replace("|", " ")
-        else:
-            if s in ("-", "*", "+"):
-                continue
-            cleaned = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", s)
-            cleaned = re.sub(r"^\*\*[^*]+?\*\*\s*:?\s*", "", cleaned).strip()
-            if cleaned in ("-", "*", "+") or re.fullmatch(r"\([^()]+\)", cleaned):
-                continue
-        collapsed = " ".join(cleaned.split()).lower()
-        if collapsed:
-            chunks.append(collapsed)
-    return " ".join(chunks)
+        if _is_separator_line(s) or s in ("-", "*", "+"):
+            i += 1
+            continue
+        m = _FIELD_RE.match(lines[i])
+        if m and _is_unfilled_prompt(m.group("value")):
+            i += 1
+            continue
+        cleaned = _clean_md_line(s)
+        if cleaned and not _is_unfilled_prompt(cleaned):
+            chunks.append(cleaned)
+        i += 1
+    return chunks
+
+
+def _tokens_contained(answer: str, chunks: list[str]) -> bool:
+    ans_tokens = _tokenize(answer)
+    if not ans_tokens:
+        return False
+    src_tokens = _tokenize(" ".join(chunks))
+    n = len(ans_tokens)
+    return any(src_tokens[i : i + n] == ans_tokens for i in range(len(src_tokens) - n + 1))
 
 
 def _extract_contact(profile_md: str) -> tuple[str, str, str]:
@@ -520,44 +546,39 @@ def _find_letter(ws: Path, slug: str) -> Path | None:
 
 
 def _extract_answers_section_value(heading: str, body: str) -> str:
+    chunks = _source_chunks(body)
+    if not chunks:
+        return ""
     cols, rows = read_table(body)
     if cols and rows:
         low_heading = heading.lower()
         if "salary" in low_heading:
             for r in rows:
-                single = (r.get("Single number") or "").strip()
-                rng = (r.get("Range") or "").strip()
-                if single and not _is_unfilled_prompt(single):
-                    return single
-                if rng and not _is_unfilled_prompt(rng):
-                    return rng
-        elif "work authorization" in low_heading:
-            parts = []
+                single = " ".join((r.get("Single number") or "").replace("**", "").split())
+                rng = " ".join((r.get("Range") or "").replace("**", "").split())
+                for cand in (single, rng):
+                    if cand and not _is_unfilled_prompt(cand) and _tokens_contained(cand, chunks):
+                        return cand
+            return ""
+        if "work authorization" in low_heading:
+            complete_rows: list[str] = []
+            has_sparse = False
             for r in rows:
-                country = (r.get("Country") or "").strip()
-                status = (r.get("Status") or "").strip()
-                if status and not _is_unfilled_prompt(status):
-                    parts.append(f"{country} {status}" if country and not _is_unfilled_prompt(country) else status)
-            if parts:
-                return " ".join(parts)
-        else:
-            for r in rows:
-                vals = [v.strip() for v in r.values() if v and not _is_unfilled_prompt(v)]
-                if vals:
-                    return " ".join(vals)
-        return ""
-    lines = []
-    for raw_line in body.splitlines():
-        s = raw_line.strip()
-        if not s or s.startswith(">"):
-            continue
-        if s.startswith(("- ", "* ")):
-            s = s[2:].strip()
-        elif s in ("-", "*"):
-            continue
-        if not _is_unfilled_prompt(s):
-            lines.append(s)
-    return " ".join(lines)
+                vals = [" ".join(v.replace("**", "").split()) for v in r.values()]
+                kept = [v for v in vals if v and not _is_unfilled_prompt(v)]
+                if not kept:
+                    continue
+                status = " ".join((r.get("Status") or "").replace("**", "").split())
+                if not status or _is_unfilled_prompt(status):
+                    has_sparse = True
+                    continue
+                complete_rows.append(" ".join(kept))
+            if not complete_rows:
+                return ""
+            candidate = complete_rows[0] if has_sparse else " ".join(complete_rows)
+            return candidate if _tokens_contained(candidate, chunks) else ""
+    candidate = " ".join(chunks)
+    return candidate if _tokens_contained(candidate, chunks) else ""
 
 
 def _match_answers_heading(question: str, answers_sections: dict[str, str]) -> tuple[str, str] | None:
@@ -791,41 +812,34 @@ def _current_approvals(journal: dict) -> list[dict]:
 
 
 def _validate_source(
-    ws: Path,
     source: str,
     answer: str,
+    field_type: str,
+    pinned_files: set[str],
     profile_sections: dict[str, str],
     answers_sections: dict[str, str],
 ) -> str | None:
     s = source.strip()
     if not s:
         return "missing Source"
-    norm_answer = " ".join(answer.split()).lower()
     m = re.fullmatch(r"profile\s*§\s*(\d+)", s, re.I)
     if m:
         num = m.group(1)
         if num not in profile_sections:
             return f"Source {s!r} refers to missing profile §{num}"
-        if norm_answer:
-            norm_src = _normalize_source_text(profile_sections[num])
-            if not norm_src or norm_answer not in norm_src:
-                return f"Answer is not contained in {s!r}"
+        if answer.strip() and not _tokens_contained(answer, _source_chunks(profile_sections[num])):
+            return f"Answer is not contained in {s!r}"
         return None
     if s.lower().startswith("answers:"):
         heading = s.split(":", 1)[1].strip()
         if not heading or heading not in answers_sections:
             return f"Source {s!r} refers to missing heading in answers.md"
-        if norm_answer:
-            norm_src = _normalize_source_text(answers_sections[heading])
-            if not norm_src or norm_answer not in norm_src:
-                return f"Answer is not contained in {s!r}"
+        if answer.strip() and not _tokens_contained(answer, _source_chunks(answers_sections[heading])):
+            return f"Answer is not contained in {s!r}"
         return None
-    candidate = _safe_rel_path(ws, s)
-    if candidate is None or not candidate.is_file():
-        return f"Source {s!r} is not a profile §N, answers: <heading>, or workspace file"
-    if _is_under_dir(ws, candidate, "postings"):
-        return f"Source {s!r} is under postings/ — answers may never come from postings"
-    return None
+    if field_type.strip().lower() == "file" and s in pinned_files and answer.strip() == s:
+        return None
+    return f"Source {s!r} must be 'profile §N', 'answers: <heading>', or a pinned file for a 'file' row"
 
 
 def _packet_frontmatter(packet_path: Path) -> tuple[dict | None, str | None]:
@@ -935,11 +949,16 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
 
     profile_sections = _profile_section_map(profile_md)
     answers_sections = _extract_sections(answers_md)
+    pinned_files = {str(fm.get("resume") or "").strip()}
+    letter_rel = str(fm.get("letter") or "").strip()
+    if letter_rel:
+        pinned_files.add(letter_rel)
 
     for idx, row in enumerate(rows, 1):
         num = (row.get("#") or str(idx)).strip()
         question = (row.get("Question as the form shows it") or "").strip()
         label = f"row {num} ({question})" if question else f"row {num}"
+        field_type = (row.get("Field type") or "").strip()
         status = (row.get("Status") or "").strip()
         answer = (row.get("Answer") or "").strip()
         source = (row.get("Source") or "").strip()
@@ -951,7 +970,7 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
             if answer:
                 return f"{label} is person-only and must have no Answer"
             if source:
-                serr = _validate_source(ws, source, "", profile_sections, answers_sections)
+                serr = _validate_source(source, "", field_type, pinned_files, profile_sections, answers_sections)
                 if serr:
                     return f"{label}: {serr}"
             continue
@@ -959,7 +978,7 @@ def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, d
             return f"{label} is {status} without a real Answer"
         if status == "standing" and source != "answers: Standing form answers":
             return f"{label} is standing and must cite 'answers: Standing form answers' (got {source!r})"
-        serr = _validate_source(ws, source, answer, profile_sections, answers_sections)
+        serr = _validate_source(source, answer, field_type, pinned_files, profile_sections, answers_sections)
         if serr:
             return f"{label}: {serr}"
     return None
