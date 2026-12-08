@@ -928,7 +928,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--company", help="required only when one name appears at two companies")
     c.add_argument("--role")
     c.add_argument("--relationship",
-                   help="alumni / ex-colleague / recruiter / hiring-manager / peer / 2nd-degree")
+                   help="alumni / ex-colleague / recruiter / hiring-manager / peer / community / 2nd-degree")
     c.add_argument("--target", metavar="ROLE", help="target role at that company")
     c.add_argument("--last-touch", dest="last_touch", metavar="YYYY-MM-DD")
     c.add_argument("--next-touch", dest="next_touch", metavar="YYYY-MM-DD")
