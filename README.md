@@ -29,6 +29,7 @@ The repository is private, so `git` needs read access with your stored GitHub cr
 | `/job-hunter:search [rank] [--days N]` | New postings that match your profile |
 | `/job-hunter:match <posting>` | Fit check: apply, stretch or skip |
 | `/job-hunter:resume [tailor\|base\|revamp\|score\|cover]` | Resume and cover letter |
+| `/job-hunter:apply <company> [--role R]` | Paste-ready application packet and submit log |
 | `/job-hunter:interview [mock\|debrief\|company <name>]` | Interview prep |
 | `/job-hunter:offer` | Offer review and negotiation |
 

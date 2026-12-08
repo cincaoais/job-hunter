@@ -33,6 +33,7 @@ company + role:
 - After a resume or letter is delivered, ask once "Did you submit it?" Yes →
   `tracker.py set --company X --stage applied --applied <date> --next "<action>"
   --due <date>` (the funnel counts only rows past `saved`).
+- Through `/job-hunter:apply`, `apply.py event sent` moves the row to `applied` after confirmation, and `applications/<slug>/` holds the packet and journal.
 - Follow-up: one polite nudge when an `applied` row goes Overdue (Due = last
   touch + 14), never a second; a row silent 21 days skips it and goes to
   auto-cold. Contacts: `networking.md` §3; interviews: `interview-prep.md`.
