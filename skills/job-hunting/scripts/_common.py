@@ -11,6 +11,7 @@ import json
 import os
 import re
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -47,10 +48,87 @@ def write_text_atomic(path: Path, text: str) -> None:
         raise
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def main_checkout_root() -> Path | None:
+    root = _REPO_ROOT.resolve()
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--git-common-dir"],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return None
+    if r.returncode != 0:
+        return None
+    lines = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    if len(lines) != 2:
+        return None
+    if Path(lines[0]).resolve() != root:
+        return None
+    return Path(lines[1]).resolve().parent
+
+
+def people_root() -> Path | None:
+    checkout = main_checkout_root()
+    if checkout is None:
+        return None
+    people = checkout / "people"
+    return people if people.is_dir() else None
+
+
+def person_dir(slug: str, root: Path | None = None) -> Path | None:
+    if not slug or slug != slugify(slug):
+        return None
+    root = people_root() if root is None else root
+    if root is None:
+        return None
+    return root / slug
+
+
+def session_binding_path(session_id: str, root: Path | None = None) -> Path | None:
+    if not session_id or not SESSION_ID_RE.match(session_id):
+        return None
+    root = people_root() if root is None else root
+    if root is None:
+        return None
+    return root / ".sessions" / session_id
+
+
+def list_people(root: Path | None = None) -> list[str]:
+    root = people_root() if root is None else root
+    if root is None or not root.is_dir():
+        return []
+    return sorted(
+        p.name for p in root.iterdir()
+        if p.is_dir() and not p.name.startswith(".") and p.name == slugify(p.name)
+    )
+
+
 def workspace_dir() -> Path:
     env = os.environ.get("JOB_HUNT_DIR")
     if env:
         return Path(env).expanduser()
+    root = people_root()
+    if root is not None:
+        slug = os.environ.get("JH_PERSON") or ""
+        if not slug:
+            binding = session_binding_path(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), root=root)
+            if binding is not None and binding.is_file():
+                lines = binding.read_text(encoding="utf-8").splitlines()
+                slug = lines[0].strip() if lines else ""
+        folder = person_dir(slug, root=root) if slug else None
+        if folder is not None and folder.is_dir():
+            return folder
+        people = list_people(root)
+        if slug:
+            print(f"unknown person: {slug}", file=sys.stderr)
+        print("people: " + (", ".join(people) if people else "(none)"), file=sys.stderr)
+        print("no person selected: ask who this session is for", file=sys.stderr)
+        raise SystemExit(2)
     local = Path.cwd() / "job-hunt"
     if local.exists():
         return local

@@ -22,10 +22,26 @@ directly. In a reference file `${CLAUDE_SKILL_DIR}` means this skill's
 folder, `skills/job-hunting/`, even in a `/job-hunter:*` session. A relative
 `resumes/…` or `postings/…` path is read from the workspace.
 
-At session start run `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py where`;
-it resolves `JOB_HUNT_DIR` env → `./job-hunt/` if it exists → `~/job-hunt`
-and prints the path. If it prints a warning, show it and stop before writing
-anything.
+At session start run `sh ${CLAUDE_SKILL_DIR}/scripts/jh people.py list`. When
+it prints `mode: shared`:
+
+1. Ask `"Who is this session for?"` with `AskUserQuestion` (options: the listed
+   people and `"Someone new"`). Never infer the person from git user, OS user,
+   the conversation, or the last session.
+2. For `"Someone new"`, ask for their name, show the slug it will make and any
+   similar existing slug, confirm, then run
+   `sh ${CLAUDE_SKILL_DIR}/scripts/jh people.py add "<name>"`.
+3. Run `sh ${CLAUDE_SKILL_DIR}/scripts/jh people.py use <slug>` (uses
+   `$CLAUDE_CODE_SESSION_ID`; without it, pass `--session <id>` or prefix
+   `JH_PERSON=<slug>` to every `jh` command).
+4. State `Working for: <Name> (people/<slug>)`, and repeat the name on the
+   closing `saved:` line. Claude Code transcripts and memory stay under
+   `~/.claude`; in shared mode, never save a fact about a person to memory.
+
+Then run `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py where`; it resolves
+`JOB_HUNT_DIR` → shared person (`JH_PERSON` or session binding) →
+`./job-hunt/` → `~/job-hunt` and prints the path. If it prints a warning,
+show it and stop before writing anything.
 
 If that folder has no `profile.md`, offer
 `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py init` (creates

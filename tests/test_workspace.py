@@ -1,4 +1,4 @@
-import sys, pathlib, subprocess, os
+import sys, pathlib, subprocess, os, shutil
 import pytest
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "job-hunting" / "scripts"
 
@@ -51,3 +51,26 @@ def test_init_refuses_to_create_a_stray_workspace(tmp_path):
                        env=_isolated_env(tmp_path), capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 2 and "warning:" in r.stderr
     assert not (tmp_path / "home" / "job-hunt").exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_shared_mode_skips_stray_job_hunt_warning(tmp_path):
+    (tmp_path / "job-hunt").mkdir()
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    home.mkdir()
+    shutil.copytree(SCRIPTS.parent, repo / "skills" / "job-hunting",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    scripts = repo / "skills" / "job-hunting" / "scripts"
+    drop = {"JOB_HUNT_DIR", "JH_PERSON", "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update({"HOME": str(home), "USERPROFILE": str(home)})
+    subprocess.run([sys.executable, str(scripts / "people.py"), "add", "Alice"],
+                   cwd=repo, env=env, check=True, capture_output=True, text=True)
+    for cmd in ("where", "init"):
+        r = subprocess.run([sys.executable, str(scripts / "workspace.py"), cmd],
+                           cwd=repo, env={**env, "JH_PERSON": "alice"},
+                           capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, r.stderr
+        assert "warning:" not in r.stderr
