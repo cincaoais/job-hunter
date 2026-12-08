@@ -80,20 +80,23 @@ screen or the background check.
 
 ## 5. Form mechanics
 
-Portals change: treat each row as a habit to confirm on the live form.
+Portals change: treat each row as a habit to confirm on the live form. Platform-specific login, terms, file limits and confirmation signals live in `references/apply/<platform>.md` where a sheet exists (`references/apply.md` for every platform).
 
 | Form | What to do |
 |---|---|
 | Workday | Expect an account per employer. The resume parse pre-fills fields — check every parsed title and date against the profile before saving. Paste answers as plain text. |
-| Greenhouse / Lever | Custom questions follow the standard fields. Optional fields stay optional; voluntary demographic questions are the user's call. |
-| JobStreet (MY / SG) | The expected-salary field takes **one number**: set it near the bottom of the true range so band-matching does not exclude the user; add "(negotiable)" where free text allows; leave it blank when optional and the user prefers (`markets/my.md`). Ranking and profile-completeness signals: `markets/<cc>.md` §1, with its date; keep the profile complete (`profile-optimizer.md`). |
-| MyCareersFuture | `sh ${CLAUDE_SKILL_DIR}/scripts/jh fetch_posting.py <url> --save` writes the employer's questions to `screening_questions:` in the posting's frontmatter — answer each from `answers.md`, in order, before applying. The posted min/max band sanity-checks the salary number. |
+| Greenhouse / Lever | Optional fields stay optional; voluntary demographic questions are the user's call. For Greenhouse login, terms, withdrawal and confirmation, see `references/apply/greenhouse.md`. |
+| JobStreet (MY / SG) | The expected-salary field takes **one number**: set it near the bottom of the true range so band-matching does not exclude the user; add "(negotiable)" where free text allows; leave it blank when optional and the user prefers (`markets/my.md`). Ranking and profile-completeness signals: `markets/<cc>.md` §1, with its date; keep the profile complete (`profile-optimizer.md`). For login, terms and confirmation, see `references/apply/jobstreet.md`. |
+| MyCareersFuture | `sh ${CLAUDE_SKILL_DIR}/scripts/jh fetch_posting.py <url> --save` writes the employer's questions to `screening_questions:` in the posting's frontmatter — answer each from `answers.md`, in order, before applying. The posted min/max band sanity-checks the salary number. For Singpass eligibility, resume limits, question cap and confirmation, see `references/apply/mycareersfuture.md`. |
+| Indeed | Manual only; see `references/apply/indeed.md` for terms. |
 | LinkedIn Easy Apply | Prefer the direct posting (`sourcing.md` §4); if Easy Apply is the only route, reuse the same answers. |
 
-## 6. Never auto-submit
+## 6. Manual by default
 
-The skill drafts; the user reviews, pastes and presses submit. No logging
-in to boards, no form-filling, no submitting on the user's behalf.
+The agent prepares `applications/<slug>/packet.md` and prints it in form
+order; the person pastes and submits. `/job-hunter:apply` is the path
+(`references/apply.md`). No logging in to boards, no form-filling, no
+submitting on the user's behalf.
 
 ## 7. Keep it current
 

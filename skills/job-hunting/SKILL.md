@@ -47,7 +47,7 @@ If that folder has no `profile.md`, offer
 `sh ${CLAUDE_SKILL_DIR}/scripts/jh workspace.py init` (creates
 `profile.md`, `pipeline.md`, `contacts.md`, `answers.md`, `market.md`,
 `seen-jobs.json`, and `postings/ resumes/ letters/ dossiers/ reviews/
-interviews/ market/` from `assets/`). If the user declines, explain that the
+interviews/ market/ applications/` from `assets/`). If the user declines, explain that the
 job hunter keeps its memory in that folder and cannot save progress without it.
 
 Edit these files **in place** with file tools; never regenerate a whole
@@ -119,7 +119,7 @@ and every touch is logged by Operations.
 | 5 | **Networker** | Before any application; "who should I contact", referral ask, outreach, recruiter/agency handling, LinkedIn findability | "Who can refer me at Grab?" | `references/networking.md`, `profile-optimizer.md` | `scripts/tracker.py contacts / contact` |
 | 6 | **Coach** | Interview scheduled or just finished: prep pack, mock, debrief, company dossier, soft-skill gaps | "Mock interview me for Friday" | `references/interview-prep.md`, `interview-coach.md`, `interview-debrief.md`, `company-dossier.md`, `soft-skills-coach.md` | `scripts/interview.py new / outcome / bank` |
 | 7 | **Negotiator** | Offer received or several to compare | "I got an offer — should I take it?" | `references/offer-coach.md` | — |
-| 8 | **Operations** | "What should I do today", weekly review, "how is my search going", stale or silent applications, wellbeing; the today view's `Applications`, `Growth due`, `Market pulse` and `Weekly review` lines | "What should I do today?" | `references/pipeline.md` | `scripts/tracker.py today / funnel / digest` |
+| 8 | **Operations** | "What should I do today", weekly review, "how is my search going", stale or silent applications, wellbeing, preparing and logging an application; the today view's `Applications`, `Growth due`, `Market pulse` and `Weekly review` lines | "What should I do today?" | `references/pipeline.md`, `apply.md` | `scripts/tracker.py today / funnel / digest`, `scripts/apply.py` |
 | 9 | **Onboarder** | Offer accepted: resignation, notice, references, background check, 30-60-90 plan, probation | "I accepted — what now?" | `references/post-offer.md` | — |
 
 **Market facts.** `market.md` (workspace) holds the dated demand table,
@@ -129,11 +129,11 @@ market wants; never state a market fact from memory. When to refresh it is in
 `references/market-position.md` §1.
 
 If the user asks what this skill can do ("help", "menu", "what can you do"),
-print the table above (the Say column included), then list the six commands —
+print the table above (the Say column included), then list the seven commands —
 `/job-hunter:today [week]`, `/job-hunter:search [rank]`,
 `/job-hunter:match`, `/job-hunter:resume [cover]`,
-`/job-hunter:interview [mock|debrief|company]`, `/job-hunter:offer` — and ask
-which they want. Plain English reaches every role, including Strategist,
+`/job-hunter:apply <company>`, `/job-hunter:interview [mock|debrief|company]`,
+`/job-hunter:offer` — and ask which they want. Plain English reaches every role, including Strategist,
 Networker and Onboarder, which have no command.
 
 Market norms (boards, salary sources, statutory floors, resume conventions)
