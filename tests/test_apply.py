@@ -155,13 +155,13 @@ def test_row_1c_bans_automation_with_older_terms_date_refuses(ws, capsys, monkey
     _set_posting_url(ws, "https://my.jobstreet.com/job/94655291")
     _set_profile_field(ws, "Apply modes allowed", "manual, fill")
     _set_profile_field(ws, "Boards accepted despite their terms", "jobstreet (2026-11-01)")
-    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", "2026-12-02")
     assert "jobstreet" in out.lower()
     assert "terms changed" in out.lower()
     assert "Boards accepted despite their terms" in out
 
     _set_profile_field(ws, "Boards accepted despite their terms", "jobstreet (2026-12-02)")
-    code, out2 = _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    code, out2 = _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", "2026-12-02")
     assert code == 0, out2
 
 
@@ -446,3 +446,154 @@ def test_shared_mode_writes_into_person_workspace(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert (repo / "people" / "alice" / "applications" / SLUG / "packet.md").is_file()
     assert (repo / "people" / "alice" / "applications" / SLUG / "attempt.json").is_file()
+
+
+@pytest.mark.parametrize("source", [
+    "answers: Relocation",
+    "answers: Tell me about yourself",
+    "answers: Years in each tool / skill",
+    "profile §9",
+])
+def test_r7_empty_sources_fail_check(ws, capsys, source):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    packet = ws / "applications" / SLUG / "packet.md"
+    packet.write_text(packet.read_text(encoding="utf-8").replace("| profile §1 | ready |", f"| {source} | ready |", 1), encoding="utf-8")
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "empty or placeholder" in out
+
+
+def test_r7_template_placeholder_standing_fails_check(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    answers = ws / "answers.md"
+    answers.write_text(
+        answers.read_text(encoding="utf-8")
+        .replace("- **Privacy and terms consent boxes:** Agree", "- **Privacy and terms consent boxes:** (agree, or ask me each time)")
+        .replace("- **Demographic and self-identification questions:** prefer not to say", "- **Demographic and self-identification questions:** (your answer, or \"prefer not to say\")")
+        .replace("- **Did AI help with this application:** Yes when the agent fills the form", "- **Did AI help with this application:** (always the true answer — yes when the agent fills the form)"),
+        encoding="utf-8",
+    )
+    out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "empty or placeholder" in out
+
+
+@pytest.mark.parametrize("bad_payload", [
+    "{not json",
+    json.dumps({"events": [{"time": "2026-10-01T00:00:00+00:00"}], "approvals": []}),
+    json.dumps({"events": ["bad"], "approvals": []}),
+    json.dumps({"events": [{"state": "bogus", "time": "2026-10-01T00:00:00+00:00"}], "approvals": []}),
+    json.dumps({"events": [{"state": "prepared", "time": 123}], "approvals": []}),
+    json.dumps({"events": [{"state": "prepared", "time": "2026-10-01T00:00:00+00:00"}], "approvals": "bad"}),
+    json.dumps({"events": [{"state": "prepared", "time": "2026-10-01T00:00:00+00:00"}], "approvals": [{"packet_sha256": "abc"}]}),
+    json.dumps({"mode": "bogus", "events": [{"state": "prepared", "time": "2026-10-01T00:00:00+00:00"}], "approvals": []}),
+])
+def test_r7_damaged_attempt_json_fails_closed(ws, capsys, bad_payload):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    (ws / "applications" / SLUG / "attempt.json").write_text(bad_payload, encoding="utf-8")
+    for argv in (
+        ("start", COMPANY, "--role", ROLE, "--today", TODAY),
+        ("check", COMPANY, "--role", ROLE),
+        ("approve", COMPANY, "--role", ROLE),
+        ("event", "handed_over", COMPANY, "--role", ROLE),
+        ("status", COMPANY, "--role", ROLE),
+    ):
+        out = _run_refusal(ws, capsys, *argv)
+        assert "attempt.json is damaged:" in out
+
+
+def test_r7_journal_mode_override_and_non_resume_file_refused(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    journal_path = ws / "applications" / SLUG / "attempt.json"
+    j = json.loads(journal_path.read_text(encoding="utf-8"))
+    assert "mode" not in j
+    j["mode"] = "auto"
+    journal_path.write_text(json.dumps(j, indent=2), encoding="utf-8")
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+    out = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "manual mode" in out
+
+    packet = ws / "applications" / SLUG / "packet.md"
+    import hashlib
+    profile_sha = hashlib.sha256((ws / "profile.md").read_bytes()).hexdigest()
+    j2 = json.loads(journal_path.read_text(encoding="utf-8"))
+    old_sha = j2["resume_sha256"]
+    packet.write_text(
+        packet.read_text(encoding="utf-8")
+        .replace("resume: resumes/harbour-backend-v1.docx", "resume: profile.md")
+        .replace(f"resume_sha256: {old_sha}", f"resume_sha256: {profile_sha}"),
+        encoding="utf-8",
+    )
+    out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
+    assert "resumes/" in out2
+
+
+def test_r7_resume_and_letter_tampered_or_gate_revoked_after_approve(ws, capsys, monkeypatch):
+    (ws / "letters").mkdir(exist_ok=True)
+    letter = ws / "letters" / f"{SLUG}-v1.md"
+    letter.write_text("Dear Harbour team,\n", encoding="utf-8")
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "auto", "--today", TODAY)[0] == 0
+    assert _run(capsys, "approve", COMPANY, "--role", ROLE)[0] == 0
+
+    j = json.loads((ws / "applications" / SLUG / "attempt.json").read_text(encoding="utf-8"))
+    assert len(j["approvals"][-1]["resume_sha256"]) == 64
+    assert len(j["approvals"][-1]["letter_sha256"]) == 64
+
+    orig_resume = (ws / "resumes" / "harbour-backend-v1.docx").read_bytes()
+    (ws / "resumes" / "harbour-backend-v1.docx").write_bytes(b"tampered")
+    out_r = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "resume_sha256 mismatch" in out_r
+    (ws / "resumes" / "harbour-backend-v1.docx").write_bytes(orig_resume)
+
+    letter.write_text("Tampered letter\n", encoding="utf-8")
+    out_l = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "letter changed" in out_l
+    letter.write_text("Dear Harbour team,\n", encoding="utf-8")
+
+    _set_profile_field(ws, "Apply modes allowed", "manual")
+    out_m = _run_refusal(ws, capsys, "event", "filling", COMPANY, "--role", ROLE)
+    assert "Apply modes allowed" in out_m
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill, auto")
+
+    assert _run(capsys, "event", "filling", COMPANY, "--role", ROLE)[0] == 0
+    assert _run(capsys, "event", "ready", COMPANY, "--role", ROLE)[0] == 0
+    _patch_platform(monkeypatch, "greenhouse", verified_on=None)
+    out_p = _run_refusal(ws, capsys, "event", "submitting", COMPANY, "--role", ROLE)
+    assert "effective ceiling" in out_p
+
+
+@pytest.mark.parametrize("line", [
+    "manual (never auto, no fill)",
+    "manual — do not auto-submit",
+    "manual, bogus",
+    "manual,",
+])
+def test_r7_apply_modes_allowed_rejects_prose_and_warns(ws, capsys, monkeypatch, line):
+    _patch_platform(monkeypatch, "greenhouse", verified_on="2026-12-02")
+    _set_posting_url(ws, "https://boards.greenhouse.io/harbourpayments/jobs/4012345")
+    _set_profile_field(ws, "Apply modes allowed", line)
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert "Apply modes allowed" in out
+    assert "warning:" in out
+
+    code, out_m = _run(capsys, "start", COMPANY, "--role", ROLE, "--mode", "manual", "--today", TODAY)
+    assert code == 0
+    assert "Apply modes allowed" in out_m and "warning:" in out_m
+
+
+def test_r7_future_board_acceptance_date_refused(ws, capsys, monkeypatch):
+    _patch_platform(monkeypatch, "jobstreet", verified_on="2026-12-02", terms_date="2026-12-02")
+    _set_posting_url(ws, "https://my.jobstreet.com/job/94655291")
+    _set_profile_field(ws, "Apply modes allowed", "manual, fill")
+    _set_profile_field(ws, "Boards accepted despite their terms", "jobstreet (2099-12-31)")
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--mode", "fill", "--today", TODAY)
+    assert "in the future" in out
+
+
+def test_r7_orphan_files_without_journal_refused_on_start(ws, capsys):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+    (ws / "applications" / SLUG / "attempt.json").unlink()
+    out = _run_refusal(ws, capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert "attempt files exist without a journal; inspect applications/" in out
+    assert (ws / "applications" / SLUG / "packet.md").is_file()

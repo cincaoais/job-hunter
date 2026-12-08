@@ -27,6 +27,7 @@ import apply_platforms as platforms  # noqa: E402
 import tracker  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+ASSETS = SCRIPT_DIR.parent / "assets"
 
 STATES = (
     "prepared",
@@ -64,6 +65,7 @@ STANDING_ROWS = (
 )
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _FIELD_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<label>[^*]+?)\*\*\s*:?\s*(?P<value>.*)$")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\d[\d\s().-]{5,}\d")
@@ -182,9 +184,9 @@ def _safe_rel_path(ws: Path, rel: str) -> Path | None:
     return candidate
 
 
-def _is_under_postings(ws: Path, path: Path) -> bool:
+def _is_under_dir(ws: Path, path: Path, folder: str) -> bool:
     try:
-        return path.resolve().is_relative_to((ws / "postings").resolve())
+        return path.resolve().is_relative_to((ws / folder).resolve())
     except OSError:
         return False
 
@@ -212,20 +214,28 @@ def _extract_sections(md: str) -> dict[str, str]:
     return sections
 
 
-def _profile_section_numbers(profile_md: str) -> set[str]:
-    nums: set[str] = set()
-    for heading in _extract_sections(profile_md):
+def _template_sections(filename: str) -> dict[str, str]:
+    path = ASSETS / filename
+    if not path.is_file():
+        return {}
+    return _extract_sections(path.read_text(encoding="utf-8", errors="replace"))
+
+
+def _profile_section_map(profile_md: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for heading, body in _extract_sections(profile_md).items():
         m = re.match(r"^(\d+)(?:\.|\b)", heading)
         if m:
-            nums.add(m.group(1))
-    return nums
+            found[m.group(1)] = body
+    return found
+
+
+def _profile_section_numbers(profile_md: str) -> set[str]:
+    return set(_profile_section_map(profile_md).keys())
 
 
 def _profile_section_body(profile_md: str, number: str) -> str:
-    for heading, body in _extract_sections(profile_md).items():
-        if re.match(rf"^{re.escape(number)}(?:\.|\b)", heading):
-            return body
-    return ""
+    return _profile_section_map(profile_md).get(number, "")
 
 
 def _profile_fields(section_body: str) -> dict[str, str]:
@@ -235,6 +245,45 @@ def _profile_fields(section_body: str) -> dict[str, str]:
         if m:
             fields[_norm_label(m.group("label"))] = m.group("value").strip()
     return fields
+
+
+def _section_has_real_content(body: str, tpl_body: str = "") -> bool:
+    tpl_lines = {ln.strip() for ln in tpl_body.splitlines() if ln.strip()}
+    tpl_fields = _profile_fields(tpl_body) if tpl_body else {}
+    tpl_cols, tpl_rows = read_table(tpl_body) if tpl_body else ([], [])
+    tpl_row_set = {tuple((r.get(c) or "").strip() for c in tpl_cols) for r in tpl_rows} if tpl_cols else set()
+
+    cols, rows = read_table(body)
+    if cols and rows:
+        for r in rows:
+            row_tup = tuple((r.get(c) or "").strip() for c in cols)
+            if tpl_cols == cols and row_tup in tpl_row_set:
+                continue
+            if any(val and not _is_placeholder(val) for val in row_tup):
+                return True
+
+    for raw_line in body.splitlines():
+        s = raw_line.strip()
+        if not s or s.startswith(">") or s.startswith("|") or s in tpl_lines:
+            continue
+        if re.match(r"^#{3,6}\s+", s):
+            if "[" in s and "]" in s:
+                continue
+            return True
+        m = _FIELD_RE.match(raw_line)
+        if m:
+            lbl = _norm_label(m.group("label"))
+            val = m.group("value").strip()
+            if not _is_placeholder(val) and val != tpl_fields.get(lbl, ""):
+                return True
+            continue
+        cleaned = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
+        if s in ("-", "*") or _is_placeholder(cleaned):
+            continue
+        if ":" in cleaned and cleaned.endswith(":"):
+            continue
+        return True
+    return False
 
 
 def _extract_contact(profile_md: str) -> tuple[str, str, str]:
@@ -288,16 +337,22 @@ def _applied_this_iso_week(ws: Path, day: datetime.date) -> int:
     return count
 
 
-def _allowed_profile_modes(profile_md: str) -> set[str]:
+def _allowed_profile_modes(profile_md: str, *, warn: bool = False) -> set[str]:
     s3 = _profile_section_body(profile_md, "3")
     fields = _profile_fields(s3)
     raw = fields.get("apply modes allowed", "")
     modes = {"manual"}
     if not raw or _is_placeholder(raw):
         return modes
-    for tok in re.findall(r"\b(manual|fill|auto)\b", raw.lower()):
-        modes.add(tok)
-    return modes
+    tokens = [part.strip().lower() for part in raw.split(",")]
+    if not tokens or any(tok not in platforms.MODES for tok in tokens):
+        if warn:
+            print(
+                f"warning: invalid 'Apply modes allowed' line in profile.md §3 ({raw!r}) — treating as manual only",
+                file=sys.stderr,
+            )
+        return modes
+    return set(tokens) | {"manual"}
 
 
 def _accepted_boards(profile_md: str) -> dict[str, datetime.date]:
@@ -314,6 +369,47 @@ def _accepted_boards(profile_md: str) -> dict[str, datetime.date]:
             if key not in accepted or parsed > accepted[key]:
                 accepted[key] = parsed
     return accepted
+
+
+def _check_mode_allowed(
+    profile_md: str,
+    platform: platforms.Platform,
+    mode: str,
+    day: datetime.date,
+    *,
+    warn: bool = True,
+) -> str | None:
+    if mode not in platforms.MODES:
+        return f"unknown mode {mode!r} — use one of: {', '.join(platforms.MODES)}"
+    if mode not in _allowed_profile_modes(profile_md, warn=warn):
+        return f"mode {mode!r} is not allowed by 'Apply modes allowed' in profile.md §3"
+    if mode not in platforms.allowed_modes(platform):
+        return (
+            f"platform {platform.name!r} only allows {', '.join(platforms.allowed_modes(platform))} "
+            f"(effective ceiling is {platforms.effective_ceiling(platform)!r})"
+        )
+    if mode != "manual" and platform.terms == "bans-automation":
+        accepted = _accepted_boards(profile_md)
+        accepted_date = accepted.get(platform.name.lower())
+        if accepted_date is None:
+            return (
+                f"board {platform.name!r} bans automation — ask the person and add it to "
+                f"'Boards accepted despite their terms' in profile.md §3"
+            )
+        if accepted_date > day:
+            return (
+                f"board {platform.name!r} acceptance date {accepted_date.isoformat()} in "
+                f"'Boards accepted despite their terms' is in the future (today is {day.isoformat()}) — "
+                f"treat as not accepted and ask again"
+            )
+        terms_date = _parse_date(platform.terms_date)
+        if terms_date is not None and accepted_date < terms_date:
+            return (
+                f"terms changed for {platform.name!r} since {accepted_date.isoformat()} "
+                f"(current terms date {terms_date.isoformat()}) — ask the person again and update "
+                f"'Boards accepted despite their terms' in profile.md §3"
+            )
+    return None
 
 
 def _find_posting(ws: Path, row: dict, slug: str) -> Path | None:
@@ -618,15 +714,61 @@ def _build_packet(
     return write_table(head, PACKET_COLUMNS, packet_rows)
 
 
+def _is_sha256(value) -> bool:
+    return isinstance(value, str) and bool(_SHA256_RE.fullmatch(value))
+
+
 def _load_journal(path: Path) -> tuple[dict | None, str | None]:
-    if not path.is_file():
+    if not path.exists():
         return None, f"no attempt journal at {path} — run apply.py start first"
+    if not path.is_file():
+        return None, f"attempt.json is damaged: {path} is not a file"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return None, f"unreadable attempt journal at {path}: {exc}"
-    if not isinstance(data, dict) or not isinstance(data.get("events"), list) or not data["events"]:
-        return None, f"invalid attempt journal at {path}"
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return None, f"attempt.json is damaged: unreadable JSON ({exc})"
+    if not isinstance(data, dict):
+        return None, "attempt.json is damaged: top-level value must be an object"
+    if "mode" in data and data["mode"] not in platforms.MODES:
+        return None, f"attempt.json is damaged: invalid mode {data['mode']!r}"
+    for key in ("company", "role", "slug", "platform", "apply_url", "resume", "resume_sha256", "letter", "letter_sha256"):
+        if key in data and not isinstance(data[key], str):
+            return None, f"attempt.json is damaged: {key!r} must be a string"
+
+    events = data.get("events")
+    if not isinstance(events, list) or not events:
+        return None, "attempt.json is damaged: events must be a non-empty list"
+    for idx, ev in enumerate(events):
+        if not isinstance(ev, dict):
+            return None, f"attempt.json is damaged: events[{idx}] must be an object"
+        state = ev.get("state")
+        if not isinstance(state, str) or state not in STATES:
+            return None, f"attempt.json is damaged: events[{idx}].state {state!r} is invalid"
+        ev_time = ev.get("time")
+        if not isinstance(ev_time, str) or not ev_time.strip():
+            return None, f"attempt.json is damaged: events[{idx}].time must be a non-empty string"
+        if "note" in ev and not isinstance(ev["note"], str):
+            return None, f"attempt.json is damaged: events[{idx}].note must be a string"
+        if "mode" in ev and ev["mode"] not in platforms.MODES:
+            return None, f"attempt.json is damaged: events[{idx}].mode {ev['mode']!r} is invalid"
+
+    approvals = data.get("approvals")
+    if not isinstance(approvals, list):
+        return None, "attempt.json is damaged: approvals must be a list"
+    for idx, ap_rec in enumerate(approvals):
+        if not isinstance(ap_rec, dict):
+            return None, f"attempt.json is damaged: approvals[{idx}] must be an object"
+        if not _is_sha256(ap_rec.get("packet_sha256")):
+            return None, f"attempt.json is damaged: approvals[{idx}].packet_sha256 must be a 64-hex sha256"
+        if "resume_sha256" in ap_rec and not _is_sha256(ap_rec["resume_sha256"]):
+            return None, f"attempt.json is damaged: approvals[{idx}].resume_sha256 must be a 64-hex sha256"
+        if "letter_sha256" in ap_rec and ap_rec["letter_sha256"] not in (None, "") and not _is_sha256(ap_rec["letter_sha256"]):
+            return None, f"attempt.json is damaged: approvals[{idx}].letter_sha256 must be a 64-hex sha256"
+        if "time" in ap_rec and (not isinstance(ap_rec["time"], str) or not ap_rec["time"].strip()):
+            return None, f"attempt.json is damaged: approvals[{idx}].time must be a string"
+        if "attempt_index" in ap_rec and (isinstance(ap_rec["attempt_index"], bool) or not isinstance(ap_rec["attempt_index"], int)):
+            return None, f"attempt.json is damaged: approvals[{idx}].attempt_index must be an int"
+
     return data, None
 
 
@@ -645,53 +787,126 @@ def _current_approvals(journal: dict) -> list[dict]:
     return [a for a in approvals if isinstance(a, dict) and a.get("attempt_index", 0) == start_idx]
 
 
-def _validate_source(ws: Path, source: str, profile_nums: set[str], answers_headings: set[str]) -> str | None:
+def _validate_source(
+    ws: Path,
+    source: str,
+    profile_sections: dict[str, str],
+    answers_sections: dict[str, str],
+    tpl_profile: dict[str, str],
+    tpl_answers: dict[str, str],
+) -> str | None:
     s = source.strip()
     if not s:
         return "missing Source"
     m = re.fullmatch(r"profile\s*§\s*(\d+)", s, re.I)
     if m:
         num = m.group(1)
-        if num in profile_nums:
-            return None
-        return f"Source {s!r} refers to missing profile §{num}"
+        if num not in profile_sections:
+            return f"Source {s!r} refers to missing profile §{num}"
+        if not _section_has_real_content(profile_sections[num], tpl_profile.get(num, "")):
+            return f"Source {s!r} refers to an empty or placeholder profile §{num}"
+        return None
     if s.lower().startswith("answers:"):
         heading = s.split(":", 1)[1].strip()
-        if heading and heading in answers_headings:
-            return None
-        return f"Source {s!r} refers to missing heading in answers.md"
+        if not heading or heading not in answers_sections:
+            return f"Source {s!r} refers to missing heading in answers.md"
+        if not _section_has_real_content(answers_sections[heading], tpl_answers.get(heading, "")):
+            return f"Source {s!r} refers to an empty or placeholder section in answers.md"
+        return None
     candidate = _safe_rel_path(ws, s)
     if candidate is None or not candidate.is_file():
         return f"Source {s!r} is not a profile §N, answers: <heading>, or workspace file"
-    if _is_under_postings(ws, candidate):
+    if _is_under_dir(ws, candidate, "postings"):
         return f"Source {s!r} is under postings/ — answers may never come from postings"
     return None
 
 
-def _validate_packet(ws: Path, packet_path: Path) -> str | None:
+def _packet_frontmatter(packet_path: Path) -> tuple[dict | None, str | None]:
     if not packet_path.is_file():
-        return f"missing packet at {packet_path} — run apply.py start first"
+        return None, f"missing packet at {packet_path} — run apply.py start first"
     text = packet_path.read_text(encoding="utf-8", errors="replace")
     fm = parse_frontmatter(text)
+    if not fm:
+        return None, f"packet {packet_path} has no front matter"
+    mode = str(fm.get("mode") or "").strip()
+    if mode not in platforms.MODES:
+        return None, f"packet {packet_path} has invalid mode {mode!r}"
+    return fm, None
+
+
+def _validate_pinned_files(ws: Path, fm: dict, journal: dict | None = None) -> tuple[Path | None, str, Path | None, str, str | None]:
     resume_rel = str(fm.get("resume") or "").strip()
     expected_sha = str(fm.get("resume_sha256") or "").strip()
     if not resume_rel or not expected_sha:
-        return "packet frontmatter missing resume or resume_sha256"
+        return None, "", None, "", "packet frontmatter missing resume or resume_sha256"
     resume_path = _safe_rel_path(ws, resume_rel)
-    if resume_path is None or not resume_path.is_file() or _is_under_postings(ws, resume_path):
-        return f"packet resume file not found in workspace: {resume_rel}"
-    actual_sha = _sha256_file(resume_path)
-    if actual_sha != expected_sha:
-        return f"resume_sha256 mismatch for {resume_rel} (expected {expected_sha}, got {actual_sha})"
+    if (
+        resume_path is None
+        or not resume_path.is_file()
+        or not _is_under_dir(ws, resume_path, "resumes")
+        or resume_path.suffix.lower() not in (".docx", ".pdf")
+    ):
+        return None, "", None, "", f"packet resume must be an existing .docx or .pdf under resumes/: {resume_rel}"
+    actual_resume_sha = _sha256_file(resume_path)
+    if actual_resume_sha != expected_sha:
+        return None, "", None, "", f"resume_sha256 mismatch for {resume_rel} (expected {expected_sha}, got {actual_resume_sha})"
 
+    letter_rel = str(fm.get("letter") or "").strip()
+    letter_path: Path | None = None
+    actual_letter_sha = ""
+    if letter_rel:
+        letter_path = _safe_rel_path(ws, letter_rel)
+        if letter_path is None or not letter_path.is_file() or not _is_under_dir(ws, letter_path, "letters"):
+            return None, "", None, "", f"packet letter must be an existing file under letters/: {letter_rel}"
+        actual_letter_sha = _sha256_file(letter_path)
+
+    apply_url = str(fm.get("apply_url") or "").strip()
+    if not apply_url:
+        return None, "", None, "", "packet frontmatter missing apply_url"
+    detected_platform = platforms.detect(apply_url)
+    fm_platform = str(fm.get("platform") or "").strip()
+    if fm_platform != detected_platform.name:
+        return None, "", None, "", f"packet platform {fm_platform!r} does not match apply_url platform {detected_platform.name!r}"
+
+    if journal is not None:
+        if "resume" in journal and journal["resume"] != resume_rel:
+            return None, "", None, "", f"packet resume {resume_rel!r} does not match attempt.json {journal['resume']!r}"
+        if "platform" in journal and journal["platform"] != fm_platform:
+            return None, "", None, "", f"packet platform {fm_platform!r} does not match attempt.json {journal['platform']!r}"
+        if "apply_url" in journal and journal["apply_url"] != apply_url:
+            return None, "", None, "", "packet apply_url does not match attempt.json"
+        if "letter" in journal and journal["letter"] != letter_rel:
+            return None, "", None, "", f"packet letter {letter_rel!r} does not match attempt.json {journal['letter']!r}"
+
+    return resume_path, actual_resume_sha, letter_path, actual_letter_sha, None
+
+
+def _validate_packet(ws: Path, packet_path: Path, journal: dict | None = None, day: datetime.date | None = None) -> str | None:
+    fm, err = _packet_frontmatter(packet_path)
+    if err or fm is None:
+        return err
+    _, _, _, _, perr = _validate_pinned_files(ws, fm, journal=journal)
+    if perr:
+        return perr
+
+    text = packet_path.read_text(encoding="utf-8", errors="replace")
     cols, rows = read_table(text)
     if not cols or not rows:
         return f"packet {packet_path} has no question table"
 
     profile_md = (ws / "profile.md").read_text(encoding="utf-8") if (ws / "profile.md").is_file() else ""
     answers_md = (ws / "answers.md").read_text(encoding="utf-8") if (ws / "answers.md").is_file() else ""
-    profile_nums = _profile_section_numbers(profile_md)
-    answers_headings = set(_extract_sections(answers_md).keys())
+
+    check_day = day or datetime.date.fromisoformat(today_iso())
+    platform = platforms.detect(str(fm.get("apply_url") or ""))
+    merr = _check_mode_allowed(profile_md, platform, str(fm.get("mode") or ""), check_day, warn=False)
+    if merr:
+        return merr
+
+    profile_sections = _profile_section_map(profile_md)
+    answers_sections = _extract_sections(answers_md)
+    tpl_profile = _profile_section_map((ASSETS / "profile-template.md").read_text(encoding="utf-8")) if (ASSETS / "profile-template.md").is_file() else {}
+    tpl_answers = _template_sections("answers-template.md")
 
     for idx, row in enumerate(rows, 1):
         num = (row.get("#") or str(idx)).strip()
@@ -708,17 +923,17 @@ def _validate_packet(ws: Path, packet_path: Path) -> str | None:
             if answer:
                 return f"{label} is person-only and must have no Answer"
             if source:
-                err = _validate_source(ws, source, profile_nums, answers_headings)
-                if err:
-                    return f"{label}: {err}"
+                serr = _validate_source(ws, source, profile_sections, answers_sections, tpl_profile, tpl_answers)
+                if serr:
+                    return f"{label}: {serr}"
             continue
-        if not answer:
-            return f"{label} is {status} without an Answer"
+        if not answer or _is_placeholder(answer):
+            return f"{label} is {status} without a real Answer"
         if status == "standing" and source != "answers: Standing form answers":
             return f"{label} is standing and must cite 'answers: Standing form answers' (got {source!r})"
-        err = _validate_source(ws, source, profile_nums, answers_headings)
-        if err:
-            return f"{label}: {err}"
+        serr = _validate_source(ws, source, profile_sections, answers_sections, tpl_profile, tpl_answers)
+        if serr:
+            return f"{label}: {serr}"
     return None
 
 
@@ -786,30 +1001,13 @@ def cmd_start(ws: Path, args) -> int:
         last_state = existing_journal["events"][-1]["state"]
         if last_state != "stopped":
             return _fail(f"open attempt already exists for {company} — {role} in state {last_state!r}")
+    elif app_dir.exists() and (not app_dir.is_dir() or any(app_dir.iterdir())):
+        return _fail(f"attempt files exist without a journal; inspect applications/{slug}/ and remove it by hand")
 
     platform = platforms.detect(apply_target)
-    if args.mode not in _allowed_profile_modes(profile_md):
-        return _fail(f"mode {args.mode!r} is not allowed by 'Apply modes allowed' in profile.md §3")
-    if args.mode not in platforms.allowed_modes(platform):
-        return _fail(
-            f"platform {platform.name!r} only allows {', '.join(platforms.allowed_modes(platform))} "
-            f"(effective ceiling is {platforms.effective_ceiling(platform)!r})"
-        )
-    if args.mode != "manual" and platform.terms == "bans-automation":
-        accepted = _accepted_boards(profile_md)
-        accepted_date = accepted.get(platform.name.lower())
-        if accepted_date is None:
-            return _fail(
-                f"board {platform.name!r} bans automation — ask the person and add it to "
-                f"'Boards accepted despite their terms' in profile.md §3"
-            )
-        terms_date = _parse_date(platform.terms_date)
-        if terms_date is not None and accepted_date < terms_date:
-            return _fail(
-                f"terms changed for {platform.name!r} since {accepted_date.isoformat()} "
-                f"(current terms date {terms_date.isoformat()}) — ask the person again and update "
-                f"'Boards accepted despite their terms' in profile.md §3"
-            )
+    merr = _check_mode_allowed(profile_md, platform, args.mode, day, warn=True)
+    if merr:
+        return _fail(merr)
 
     answers_md = (ws / "answers.md").read_text(encoding="utf-8") if (ws / "answers.md").is_file() else ""
     screening_questions = _parse_screening_questions(posting_text)
@@ -834,6 +1032,8 @@ def cmd_start(ws: Path, args) -> int:
 
     ws_resolved = ws.resolve()
     resume_rel = resume_path.resolve().relative_to(ws_resolved).as_posix()
+    letter_rel = letter_path.resolve().relative_to(ws_resolved).as_posix() if letter_path else ""
+    letter_sha256 = _sha256_file(letter_path) if letter_path else ""
     event = {"state": "prepared", "time": _now_iso(), "note": ""}
     if existing_journal is not None:
         events = list(existing_journal["events"]) + [event]
@@ -848,10 +1048,11 @@ def cmd_start(ws: Path, args) -> int:
         "role": role,
         "slug": slug,
         "platform": platform.name,
-        "mode": args.mode,
         "apply_url": apply_target,
         "resume": resume_rel,
         "resume_sha256": resume_sha256,
+        "letter": letter_rel,
+        "letter_sha256": letter_sha256,
         "events": events,
         "approvals": approvals,
     }
@@ -869,8 +1070,15 @@ def cmd_check(ws: Path, args) -> int:
     slug, _, _, _, err = _resolve_slug_and_row(ws, args.company, args.role)
     if err:
         return _fail(err)
-    packet_path = ws / "applications" / slug / "packet.md"
-    perr = _validate_packet(ws, packet_path)
+    app_dir = ws / "applications" / slug
+    packet_path = app_dir / "packet.md"
+    journal_path = app_dir / "attempt.json"
+    journal = None
+    if journal_path.exists():
+        journal, jerr = _load_journal(journal_path)
+        if jerr:
+            return _fail(jerr)
+    perr = _validate_packet(ws, packet_path, journal=journal)
     if perr:
         return _fail(perr)
     print(f"ok: {packet_path}")
@@ -890,16 +1098,27 @@ def cmd_approve(ws: Path, args) -> int:
     last_state = journal["events"][-1]["state"]
     if last_state in ("stopped", "sent", "unconfirmed"):
         return _fail(f"cannot approve attempt in state {last_state!r} — start a new attempt if stopped")
-    perr = _validate_packet(ws, packet_path)
+    perr = _validate_packet(ws, packet_path, journal=journal)
     if perr:
         return _fail(perr)
+    fm, ferr = _packet_frontmatter(packet_path)
+    if ferr or fm is None:
+        return _fail(ferr or "invalid packet")
+    _, resume_sha, _, letter_sha, pferr = _validate_pinned_files(ws, fm, journal=journal)
+    if pferr:
+        return _fail(pferr)
+
     packet_sha = _sha256_file(packet_path)
     start_idx = _last_prepared_index(journal["events"])
-    journal.setdefault("approvals", []).append({
+    record = {
         "packet_sha256": packet_sha,
+        "resume_sha256": resume_sha,
         "time": _now_iso(),
         "attempt_index": start_idx,
-    })
+    }
+    if letter_sha:
+        record["letter_sha256"] = letter_sha
+    journal["approvals"].append(record)
     write_text_atomic(journal_path, json.dumps(journal, indent=2) + "\n")
     print(f"approved: {journal.get('company', company)} — {journal.get('role', role)} ({packet_sha[:12]})")
     return 0
@@ -922,9 +1141,16 @@ def cmd_event(ws: Path, args) -> int:
     if jerr:
         return _fail(jerr)
 
+    fm, ferr = _packet_frontmatter(packet_path)
+    if ferr or fm is None:
+        return _fail(ferr or "invalid packet")
+    _, actual_resume_sha, _, actual_letter_sha, pferr = _validate_pinned_files(ws, fm, journal=journal)
+    if pferr:
+        return _fail(pferr)
+
     last_state = journal["events"][-1]["state"]
     target_state = args.state
-    mode = journal.get("mode", "manual")
+    mode = str(fm.get("mode") or "").strip()
 
     if last_state == "submitting" and target_state == "submitting":
         return _fail("journal is already at 'submitting' — never submit twice; move to 'submitted' or 'stopped --note'")
@@ -945,14 +1171,25 @@ def cmd_event(ws: Path, args) -> int:
         return _fail("transition 'submitting' -> 'stopped' requires --note confirming nothing was sent")
 
     if target_state in ("filling", "submitting"):
-        if not packet_path.is_file():
-            return _fail(f"missing packet at {packet_path}")
         approvals = _current_approvals(journal)
         if not approvals:
             return _fail("no approval record for this packet — run apply.py approve first")
+        latest = approvals[-1]
         current_sha = _sha256_file(packet_path)
-        if approvals[-1].get("packet_sha256") != current_sha:
+        if latest.get("packet_sha256") != current_sha:
             return _fail("packet changed, approve again — run apply.py approve before continuing")
+        if latest.get("resume_sha256") != actual_resume_sha or (
+            journal.get("resume_sha256") and journal["resume_sha256"] != actual_resume_sha
+        ):
+            return _fail("resume changed since approval, approve again — run apply.py approve before continuing")
+        expected_letter_sha = str(latest.get("letter_sha256") or journal.get("letter_sha256") or "")
+        if actual_letter_sha != expected_letter_sha:
+            return _fail("letter changed since approval, approve again — run apply.py approve before continuing")
+        profile_md = (ws / "profile.md").read_text(encoding="utf-8") if (ws / "profile.md").is_file() else ""
+        platform = platforms.detect(str(fm.get("apply_url") or ""))
+        merr = _check_mode_allowed(profile_md, platform, mode, day, warn=True)
+        if merr:
+            return _fail(merr)
 
     if target_state == "sent":
         j_company = journal.get("company") or company
@@ -962,13 +1199,13 @@ def cmd_event(ws: Path, args) -> int:
             "--company", j_company,
             "--stage", "applied",
             "--applied", day.isoformat(),
-            "--note", f"sent: {mode} via {journal.get('platform', 'unknown')}",
+            "--note", f"sent: {mode} via {fm.get('platform', 'unknown')}",
             "--today", day.isoformat(),
         ]
         if j_role:
             tracker_argv[3:3] = ["--role", j_role]
-        if journal.get("resume"):
-            tracker_argv.extend(["--resume", journal["resume"]])
+        if fm.get("resume"):
+            tracker_argv.extend(["--resume", str(fm["resume"])])
         rc = tracker.main(tracker_argv)
         if rc != 0:
             return 2
@@ -995,19 +1232,38 @@ def cmd_status(ws: Path, args) -> int:
         return _fail(jerr)
 
     last_state = journal["events"][-1]["state"]
+    fm = parse_frontmatter(packet_path.read_text(encoding="utf-8", errors="replace")) if packet_path.is_file() else {}
+    mode = str(fm.get("mode") or "")
+    platform = str(fm.get("platform") or journal.get("platform", ""))
     approvals = _current_approvals(journal)
     if not approvals:
         approval_str = "none"
     elif not packet_path.is_file():
         approval_str = "present (packet missing)"
-    elif approvals[-1].get("packet_sha256") == _sha256_file(packet_path):
-        approval_str = "present (matching)"
     else:
-        approval_str = "present (not matching)"
+        latest = approvals[-1]
+        if latest.get("packet_sha256") != _sha256_file(packet_path):
+            approval_str = "present (not matching)"
+        elif latest.get("resume_sha256") and (
+            not fm.get("resume")
+            or not (rpath := _safe_rel_path(ws, str(fm["resume"])))
+            or not rpath.is_file()
+            or _sha256_file(rpath) != latest["resume_sha256"]
+        ):
+            approval_str = "present (not matching)"
+        elif latest.get("letter_sha256") and (
+            not fm.get("letter")
+            or not (lpath := _safe_rel_path(ws, str(fm["letter"])))
+            or not lpath.is_file()
+            or _sha256_file(lpath) != latest["letter_sha256"]
+        ):
+            approval_str = "present (not matching)"
+        else:
+            approval_str = "present (matching)"
 
     print(f"state: {last_state}")
-    print(f"mode: {journal.get('mode', '')}")
-    print(f"platform: {journal.get('platform', '')}")
+    print(f"mode: {mode}")
+    print(f"platform: {platform}")
     print(f"packet: {packet_path}")
     print(f"approval: {approval_str}")
     return 0
