@@ -751,3 +751,27 @@ def test_a_user_whose_keywords_match_every_recorded_row_sees_them_ranked_as_befo
     assert r.out.startswith(f"## {len(rows)} new postings (0 knocked out, 0 seen before)")
     assert "Titles:" not in r.out
     assert table_titles(r.out) == [j["title"] for j in search_jobs.rank(rows)]
+
+
+def recorded_mcf_rows_with_a_stale_one():
+    from sources import mcf
+    rows = mcf.parse_search((FIXTURES / "recorded" / "mcf_search.json").read_bytes(), country="SG")
+    rows[0] = dict(rows[0], posted="2026-08-01", title="Legacy Software Engineer")
+    rows[1] = dict(rows[1], posted="2026-09-21")
+    return rows
+
+
+@pytest.mark.parametrize("flags,titles,window", [
+    ([], ["Senior Software Development Engineer (Medical)", "Principal Software Design Engineer (Medical)",
+          "Senior/Software Engineer, Lead", "Software Design Engineer (Automation)"], "last 30 days"),
+    (["--days", "2"], ["Senior Software Development Engineer (Medical)"], "last 2 days"),
+])
+def test_search_defaults_to_a_30_day_window_and_days_still_narrows(
+        workspace, monkeypatch, capsys, flags, titles, window):
+    r = search_with(workspace, monkeypatch, capsys, jobs=recorded_mcf_rows_with_a_stale_one(),
+                    argv=["--keywords", "software engineer", "--country", "SG",
+                          "--sources", "mcf", "--no-seen", *flags])
+    assert sorted(table_titles(r.out)) == sorted(titles)
+    assert "Legacy Software Engineer" not in r.out
+    assert window in r.out
+    assert r.board.calls[0]["days"] == (2 if flags else 30)
