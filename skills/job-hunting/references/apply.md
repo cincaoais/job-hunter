@@ -28,10 +28,13 @@ and submits. Precedence: **what the person pastes from the live form beats any s
 
 ## Standing and person-only rows
 
-- `standing` rows (consent boxes, demographics, "Did AI help") come from
+- `standing` rows (consent boxes, demographics) come from
   `answers.md` `## Standing form answers`; echo them for the person to confirm.
-- `person-only` rows (password, OTP, CAPTCHA, NRIC/IC/passport, e-signature)
-  stay blank in `packet.md`; flag them for the person to complete themselves.
+- `person-only` rows (password, OTP, CAPTCHA, NRIC/IC/passport, e-signature,
+  "Did AI help") stay blank in `packet.md`; flag them for the person to
+  complete themselves. When printing "Did AI help", tell the person this
+  packet was prepared with an AI agent and the answer is theirs to give
+  truthfully.
 
 ## A question the packet lacks
 

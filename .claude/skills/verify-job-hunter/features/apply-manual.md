@@ -33,8 +33,8 @@ Preconditions:
 - **Start the packet.** Run `sh $V jh $R apply.py start "Harbour Payments" --today 2026-12-01`. Exit 0, stdout ends with `prepared: .../applications/harbour-payments-senior-backend-engineer/packet.md (platform: unknown, mode: manual)`.
 - **Check the packet.** Run `sh $V jh $R apply.py check "Harbour Payments"`. Exit 0, stdout prints `ok: .../applications/harbour-payments-senior-backend-engineer/packet.md`.
 - **Hand over to the person.** Run `sh $V jh $R apply.py event handed_over "Harbour Payments" --today 2026-12-01`. Exit 0, stdout prints `event: prepared -> handed_over`.
-- **Record submission.** Run `sh $V jh $R apply.py event sent "Harbour Payments" --today 2026-12-01`. Exit 0, stdout prints `updated: Harbour Payments — Senior Backend Engineer · applied ...` and `event: handed_over -> sent`.
-- **Verify status and pipeline.md.** Run `sh $V jh $R apply.py status "Harbour Payments"` (`state: sent`, `mode: manual`), `sh $V snap $R pipeline.md`, and `sh $V snap $R applications/harbour-payments-senior-backend-engineer/attempt.json`. The `pipeline.md` snapshot row shows `| 2026-12-01 | applied |` and `sent: manual via unknown`.
+- **Record submission.** Run `sh $V jh $R apply.py event sent "Harbour Payments" --today 2026-12-01`. Exit 0, stdout prints `updated: Harbour Payments — Senior Backend Engineer · applied · next Follow up if no reply · due 2026-12-15 · last touch 2026-12-01` and `event: handed_over -> sent`.
+- **Verify status and pipeline.md.** Run `sh $V jh $R apply.py status "Harbour Payments"` (`state: sent`, `mode: manual`), `sh $V snap $R pipeline.md`, and `sh $V snap $R applications/harbour-payments-senior-backend-engineer/attempt.json`. The `pipeline.md` snapshot row shows `| 2026-12-01 | applied | Follow up if no reply | 2026-12-15 | 2026-12-01 |` and `sent: manual via unknown`.
 
 ## Gotchas
 

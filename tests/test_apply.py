@@ -372,16 +372,22 @@ def test_submitting_to_stopped_requires_note(ws, capsys, monkeypatch):
     assert code == 0
 
 
-def test_event_sent_moves_pipeline_row_to_applied_via_tracker(ws, capsys):
-    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
+@pytest.mark.parametrize("send_day, expected_due", [
+    (TODAY, "2026-10-15"),
+    ("2026-12-01", "2026-12-15"),
+])
+def test_event_sent_moves_pipeline_row_to_applied_via_tracker(ws, capsys, send_day, expected_due):
+    assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", send_day)[0] == 0
     assert _run(capsys, "event", "handed_over", COMPANY, "--role", ROLE)[0] == 0
-    code, out = _run(capsys, "event", "sent", COMPANY, "--role", ROLE, "--today", TODAY)
+    code, out = _run(capsys, "event", "sent", COMPANY, "--role", ROLE, "--today", send_day)
     assert code == 0
     assert f"updated: {COMPANY} — {ROLE} · applied" in out
     _, rows = read_table((ws / "pipeline.md").read_text(encoding="utf-8"))
     row = next(r for r in rows if r["Company"] == COMPANY)
     assert row["Stage"] == "applied"
-    assert row["Applied"] == TODAY
+    assert row["Applied"] == send_day
+    assert row["Next action"] == "Follow up if no reply"
+    assert row["Due"] == expected_due
     assert "sent: manual via unknown" in row["Notes"]
 
 
@@ -491,8 +497,7 @@ def test_r7_template_placeholder_standing_fails_check(ws, capsys):
     answers.write_text(
         answers.read_text(encoding="utf-8")
         .replace("- **Privacy and terms consent boxes:** Agree", "- **Privacy and terms consent boxes:** (agree, or ask me each time)")
-        .replace("- **Demographic and self-identification questions:** prefer not to say", "- **Demographic and self-identification questions:** (your answer, or \"prefer not to say\")")
-        .replace("- **Did AI help with this application:** Yes when the agent fills the form", "- **Did AI help with this application:** (always the true answer — yes when the agent fills the form)"),
+        .replace("- **Demographic and self-identification questions:** prefer not to say", "- **Demographic and self-identification questions:** (your answer, or \"prefer not to say\")"),
         encoding="utf-8",
     )
     out = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
@@ -806,11 +811,11 @@ def test_r9_containment_requires_whole_word_tokens(ws, capsys):
     base = packet.read_text(encoding="utf-8")
 
     packet.write_text(
-        base.replace("| Yes when the agent fills the form | answers: Standing form answers | standing |", "| No | answers: Standing form answers | standing |"),
+        base.replace("| prefer not to say | answers: Standing form answers | standing |", "| no | answers: Standing form answers | standing |"),
         encoding="utf-8",
     )
     out1 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
-    assert "Did AI help" in out1
+    assert "Demographic and self-identification questions" in out1
 
     packet.write_text(base.replace("| Arif Rahman | profile §1 | ready |", "| a | profile §1 | ready |"), encoding="utf-8")
     out2 = _run_refusal(ws, capsys, "check", COMPANY, "--role", ROLE)
@@ -877,9 +882,9 @@ def test_r11_heading_names_case_insensitive_in_start_and_check(ws, capsys):
     (lambda w: _set_profile_field(w, "Name", "..."), "Full name"),
     (lambda w: _set_profile_field(w, "Name", "--"), "Full name"),
     (lambda w: _set_profile_field(w, "Name", "?"), "Full name"),
-    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ...\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
-    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** --\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
-    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ?\n- **Demographic and self-identification questions:** prefer not to say\n- **Did AI help with this application:** Yes"), "Privacy and terms consent boxes"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ...\n- **Demographic and self-identification questions:** prefer not to say"), "Privacy and terms consent boxes"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** --\n- **Demographic and self-identification questions:** prefer not to say"), "Privacy and terms consent boxes"),
+    (lambda w: _replace_answers_section(w, "Standing form answers", "- **Privacy and terms consent boxes:** ?\n- **Demographic and self-identification questions:** prefer not to say"), "Privacy and terms consent boxes"),
 ])
 def test_r11_unfilled_prompts_and_punctuation_become_needs_input(ws, capsys, setup_fn, row_q):
     setup_fn(ws)
@@ -922,3 +927,29 @@ def test_r11_find_resume_build_strips_resumes_prefix_case_insensitively(ws, caps
     pipe.write_text(pipe.read_text(encoding="utf-8").replace("harbour-backend-v1.md", "Resumes/harbour-backend-v1.docx"), encoding="utf-8")
     assert _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)[0] == 0
     assert _run(capsys, "check", COMPANY, "--role", ROLE)[0] == 0
+
+
+@pytest.mark.parametrize("with_legacy_line", [False, True])
+def test_ai_help_row_is_person_only_and_ignores_legacy_answers_line(ws, capsys, with_legacy_line):
+    answers = ws / "answers.md"
+    legacy_line = "- **Did AI help with this application:** Yes when the agent fills the form"
+    lines = [ln for ln in answers.read_text(encoding="utf-8").splitlines() if "Did AI help" not in ln]
+    if with_legacy_line:
+        lines.append(legacy_line)
+    answers.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0, out
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    questions = [r["Question as the form shows it"] for r in rows]
+    demo_idx = questions.index("Demographic and self-identification questions")
+    ai_idx = questions.index("Did AI help with this application?")
+    assert ai_idx > demo_idx
+    ai_row = rows[ai_idx]
+    assert ai_row["Field type"] == "yes-no"
+    assert ai_row["Answer"] == ""
+    assert ai_row["Source"] == ""
+    assert ai_row["Status"] == "person-only"
+
+    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2

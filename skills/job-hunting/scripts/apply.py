@@ -60,11 +60,11 @@ TRANSITIONS = {
 PACKET_COLUMNS = ["#", "Question as the form shows it", "Field type", "Answer", "Source", "Status"]
 VALID_STATUSES = frozenset({"ready", "needs-input", "standing", "person-only"})
 BOARD_NAMES = frozenset(p.name.lower() for p in platforms.PLATFORMS)
+FOLLOW_UP_DAYS = 14
 
 STANDING_ROWS = (
     ("Privacy and terms consent boxes", "checkbox", ("privacy", "consent")),
     ("Demographic and self-identification questions", "select", ("demographic", "self-identification")),
-    ("Did AI help with this application?", "yes-no", ("did ai help", "ai help")),
 )
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -768,6 +768,8 @@ def _build_packet(
         else:
             add_row(label, field_type, "", "", "needs-input")
 
+    add_row("Did AI help with this application?", "yes-no", "", "", "person-only")
+
     head = "\n".join(fm_lines) + "\n"
     return write_table(head, PACKET_COLUMNS, packet_rows)
 
@@ -1291,11 +1293,14 @@ def cmd_event(ws: Path, args) -> int:
     if target_state == "sent":
         j_company = journal.get("company") or company
         j_role = journal.get("role") or role
+        follow_up_due = (day + datetime.timedelta(days=FOLLOW_UP_DAYS)).isoformat()
         tracker_argv = [
             "set",
             "--company", j_company,
             "--stage", "applied",
             "--applied", day.isoformat(),
+            "--next", "Follow up if no reply",
+            "--due", follow_up_due,
             "--note", f"sent: {mode} via {fm.get('platform', 'unknown')}",
             "--today", day.isoformat(),
         ]
