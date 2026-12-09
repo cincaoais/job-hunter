@@ -953,3 +953,53 @@ def test_ai_help_row_is_person_only_and_ignores_legacy_answers_line(ws, capsys, 
 
     code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
     assert code2 == 0, out2
+
+
+@pytest.mark.parametrize("question", [
+    "Did AI help with this application?",
+    "Did you use ChatGPT or other generative AI tools?",
+    "Did you use A.I. tools?",
+])
+def test_posting_ai_screening_question_deduped_and_person_only(ws, capsys, question):
+    _set_posting_url(
+        ws,
+        "https://careers.harbourpayments.example/jobs/senior-backend-engineer",
+        screening_questions=[question],
+    )
+    answers = ws / "answers.md"
+    answers.write_text(
+        answers.read_text(encoding="utf-8") + f"\n## {question}\n- Yes\n",
+        encoding="utf-8",
+    )
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0, out
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    ai_rows = [
+        r for r in rows
+        if r["Question as the form shows it"] in {question, "Did AI help with this application?"}
+    ]
+    assert len(ai_rows) == 1
+    assert ai_rows[0]["Question as the form shows it"] == question
+    assert ai_rows[0]["Answer"] == ""
+    assert ai_rows[0]["Source"] == ""
+    assert ai_rows[0]["Status"] == "person-only"
+
+    code2, out2 = _run(capsys, "check", COMPANY, "--role", ROLE)
+    assert code2 == 0, out2
+
+
+def test_posting_substring_ai_question_not_treated_as_ai_help(ws, capsys):
+    question = "Describe your experience with maintaining APIs"
+    _set_posting_url(
+        ws,
+        "https://careers.harbourpayments.example/jobs/senior-backend-engineer",
+        screening_questions=[question],
+    )
+    code, out = _run(capsys, "start", COMPANY, "--role", ROLE, "--today", TODAY)
+    assert code == 0, out
+    _, rows = read_table((ws / "applications" / SLUG / "packet.md").read_text(encoding="utf-8"))
+    by_q = {r["Question as the form shows it"]: r for r in rows}
+    assert by_q[question]["Status"] == "needs-input"
+    assert by_q["Did AI help with this application?"]["Status"] == "person-only"
+    assert by_q["Did AI help with this application?"]["Answer"] == ""
+    assert by_q["Did AI help with this application?"]["Source"] == ""

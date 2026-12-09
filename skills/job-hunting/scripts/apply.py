@@ -81,6 +81,7 @@ _PERSON_ONLY_RE = re.compile(
     r"\b(password|one-time code|otp|captcha|nric|ic number|identity number|passport number|e-signature)\b",
     re.I,
 )
+_AI_HELP_RE = re.compile(r"(?<!\w)(?:ai|a\.i\.|artificial intelligence|chatgpt|generative)(?!\w)")
 
 
 def _fail(msg: str) -> int:
@@ -742,7 +743,12 @@ def _build_packet(
         else:
             add_row(label, field_type, "", "", "needs-input")
 
+    has_ai_question = False
     for question in screening_questions:
+        if _AI_HELP_RE.search(question.casefold()):
+            has_ai_question = True
+            add_row(question, "text", "", "", "person-only")
+            continue
         if _PERSON_ONLY_RE.search(question):
             add_row(question, "text", "", "", "person-only")
             continue
@@ -768,7 +774,8 @@ def _build_packet(
         else:
             add_row(label, field_type, "", "", "needs-input")
 
-    add_row("Did AI help with this application?", "yes-no", "", "", "person-only")
+    if not has_ai_question:
+        add_row("Did AI help with this application?", "yes-no", "", "", "person-only")
 
     head = "\n".join(fm_lines) + "\n"
     return write_table(head, PACKET_COLUMNS, packet_rows)
