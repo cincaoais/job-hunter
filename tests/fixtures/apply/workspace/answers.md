@@ -61,4 +61,3 @@
 ## Standing form answers
 - **Privacy and terms consent boxes:** Agree
 - **Demographic and self-identification questions:** prefer not to say
-- **Did AI help with this application:** Yes when the agent fills the form

@@ -50,3 +50,17 @@ def test_apply_reference_contains_precedence_rule_and_line_limit():
     text = path.read_text(encoding="utf-8")
     assert len(text.splitlines()) <= 70
     assert "what the person pastes from the live form beats any sheet" in text.lower()
+
+
+def test_ai_help_documented_as_person_only_and_dropped_from_answers_template():
+    ref_text = (REFS / "apply.md").read_text(encoding="utf-8")
+    standing_line = next(ln for ln in ref_text.splitlines() if "`standing` rows" in ln)
+    assert "did ai help" not in standing_line.lower()
+    section = ref_text.split("## Standing and person-only rows", 1)[1].split("\n## ", 1)[0]
+    assert "did ai help" in section.lower()
+    assert "person-only" in section.lower()
+    assert "ai agent" in section.lower()
+    assert "truthfully" in section.lower()
+
+    tmpl_text = (ROOT / "skills" / "job-hunting" / "assets" / "answers-template.md").read_text(encoding="utf-8")
+    assert "did ai help" not in tmpl_text.lower()
