@@ -25,7 +25,7 @@ from _common import docx_text  # noqa: E402
 
 SAMPLE = FIXTURES / "resume-sample.md"
 SAMPLE_B = FIXTURES / "resume-sample-b.md"
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
 SKIP_LINE = (f"PDF skipped: no PDF renderer found in {sys.executable}; install Chrome or Edge, or run: "
              f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium, "
              "or open the .html and print to PDF")
@@ -259,7 +259,7 @@ def test_html_keeps_a_short_hyphenated_word_whole_but_lets_an_address_wrap():
 
 @pytest.mark.parametrize("template, sidebar", [
     ("chicago", False), ("executive", False), ("accent-band", False),
-    ("corporate-sidebar", True), ("creative-sidebar", True)])
+    ("corporate-sidebar", True)])
 def test_html_sidebar_split(resume, template, sidebar):
     out = br.html_str(resume, template)
     m = re.search(r'<aside\b[^>]*class="[^"]*sidebar[^"]*"[^>]*>(.*?)</aside>', out, re.S)
@@ -280,7 +280,7 @@ def test_html_escapes_text():
 def test_html_photo_only_when_given(resume, tmp_path):
     png = tmp_path / "me.png"
     png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-    assert re.search(r'<img [^>]*src="data:image/png;base64,', br.html_str(resume, "creative-sidebar", photo=png))
+    assert re.search(r'<img [^>]*src="data:image/png;base64,', br.html_str(resume, "corporate-sidebar", photo=png))
     for template in TEMPLATES:
         assert "<img" in br.html_str(resume, template, photo=png)
 
@@ -558,7 +558,7 @@ def test_cli_pdf_uses_the_first_backend_that_launches_and_closes_it(
             fit["pages"] = 1
 
         monkeypatch.setattr(br, "_print_with_browser", fake_print)
-    assert br.main([str(md_copy), "--pdf", "--template", "creative-sidebar"]) == 0
+    assert br.main([str(md_copy), "--pdf", "--template", "corporate-sidebar"]) == 0
     pdf = md_copy.with_suffix(".pdf")
     assert str(pdf) in capsys.readouterr().out
     if playwright_ok:
@@ -644,7 +644,7 @@ def test_template_stylesheet_carries_the_print_rule(template, rule):
     assert re.search(PRINT_RULES[rule], css), f"{template}: {rule}"
 
 
-@pytest.mark.parametrize("template", ("corporate-sidebar", "creative-sidebar"))
+@pytest.mark.parametrize("template", ("corporate-sidebar",))
 def test_sidebar_templates_space_a_prose_skill_line_from_the_groups_below_it(template):
     css = (br.TEMPLATE_DIR / f"{template}.html").read_text(encoding="utf-8")
     assert re.search(r"\.line \+ \.skills[^{]*\{[^}]*margin-top", css)
