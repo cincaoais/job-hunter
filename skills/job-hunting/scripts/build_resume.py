@@ -701,6 +701,20 @@ def is_sidebar_section(title: str) -> bool:
     return bool(_SIDEBAR_RE.search(title)) and not _MAIN_ONLY_RE.search(title)
 
 
+def _fonts_css() -> str:
+    faces = {
+        "Inter": ("Inter-Regular", "Inter-Italic", "Inter-SemiBold"),
+        "Source Serif 4": ("SourceSerif4-Regular", "SourceSerif4-Italic", "SourceSerif4-SemiBold"),
+    }
+    rules = []
+    for family, files in faces.items():
+        for name, weight, style in zip(files, (400, 400, 600), ("normal", "italic", "normal")):
+            data = base64.b64encode((TEMPLATE_DIR.parent / "fonts" / f"{name}.woff2").read_bytes())
+            rules.append(f'@font-face {{ font-family: "{family}"; font-style: {style}; font-weight: {weight}; '
+                         f'src: url(data:font/woff2;base64,{data.decode("ascii")}) format("woff2"); }}')
+    return "\n".join(rules)
+
+
 def html_str(resume: dict, template_name: str, photo=None) -> str:
     if template_name not in TEMPLATES:
         raise ValueError(f"unknown template {template_name!r} (choose: {', '.join(TEMPLATES)})")
@@ -714,6 +728,7 @@ def html_str(resume: dict, template_name: str, photo=None) -> str:
         "sections_html": "\n".join(_section_html(s) for s, side in zip(resume["sections"], to_side) if not side),
         "sidebar_html": "\n".join(_section_html(s) for s, side in zip(resume["sections"], to_side) if side),
         "photo_html": _photo_html(photo, resume["name"]) if photo else "",
+        "fonts": _fonts_css(),
     }
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
 
