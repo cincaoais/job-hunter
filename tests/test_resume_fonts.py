@@ -18,9 +18,11 @@ FONT_FILES = (
     "Inter-Regular.woff2",
     "Inter-Italic.woff2",
     "Inter-SemiBold.woff2",
+    "Inter-SemiBoldItalic.woff2",
     "SourceSerif4-Regular.woff2",
     "SourceSerif4-Italic.woff2",
     "SourceSerif4-SemiBold.woff2",
+    "SourceSerif4-SemiBoldItalic.woff2",
 )
 DATA_URI = re.compile(r'src: url\(data:font/woff2;base64,[A-Za-z0-9+/=]+\) format\("woff2"\);')
 
@@ -33,10 +35,10 @@ def resume():
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_every_template_inlines_both_bundled_families(resume, template):
     html = br.html_str(resume, template)
-    assert html.count("@font-face") == 6
-    assert html.count('@font-face { font-family: "Inter";') == 3
-    assert html.count('@font-face { font-family: "Source Serif 4";') == 3
-    assert len(DATA_URI.findall(html)) == 6
+    assert html.count("@font-face") == 8
+    assert html.count('@font-face { font-family: "Inter";') == 4
+    assert html.count('@font-face { font-family: "Source Serif 4";') == 4
+    assert len(DATA_URI.findall(html)) == 8
 
 
 def test_font_files_exist_and_stay_within_the_size_budget():
@@ -76,3 +78,25 @@ def test_printed_pdf_embeds_only_the_bundled_families(printed, template):
         base = re.sub(r"^[A-Z]{6}\+", "", name)
         assert kind != "Type3", f"{template} embeds Type3 font {name}"
         assert base.startswith(("Inter", "SourceSerif4")), f"{template} embeds {name} ({kind})"
+
+
+BOLD_ITALIC_MD = """# Jane Doe
+Engineer · KL · jane@example.com
+
+## Experience
+
+### *Lead* Engineer — *Acme* Corp · 2024 – Present
+- Built ***bold italic*** systems with *care* and **tests**.
+"""
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_bold_italic_text_embeds_no_type3_font(tmp_path, template):
+    pymupdf = pytest.importorskip("pymupdf")
+    pdf = _print(br.html_str(br.parse_resume(BOLD_ITALIC_MD), template), tmp_path / f"{template}.pdf")
+    document = pymupdf.open(pdf)
+    fonts = [font for page in document for font in page.get_fonts()]
+    assert fonts
+    assert not [font[3] for font in fonts if font[2] == "Type3"]
+    assert any("semiboldit" in font[3].lower() for font in fonts)

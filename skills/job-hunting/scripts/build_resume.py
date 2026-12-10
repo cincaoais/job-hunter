@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
+import functools
 import html
 import io
 import json
@@ -701,14 +702,17 @@ def is_sidebar_section(title: str) -> bool:
     return bool(_SIDEBAR_RE.search(title)) and not _MAIN_ONLY_RE.search(title)
 
 
+@functools.lru_cache(maxsize=1)
 def _fonts_css() -> str:
     faces = {
-        "Inter": ("Inter-Regular", "Inter-Italic", "Inter-SemiBold"),
-        "Source Serif 4": ("SourceSerif4-Regular", "SourceSerif4-Italic", "SourceSerif4-SemiBold"),
+        "Inter": (("Inter-Regular", 400, "normal"), ("Inter-Italic", 400, "italic"),
+                  ("Inter-SemiBold", 600, "normal"), ("Inter-SemiBoldItalic", 600, "italic")),
+        "Source Serif 4": (("SourceSerif4-Regular", 400, "normal"), ("SourceSerif4-Italic", 400, "italic"),
+                           ("SourceSerif4-SemiBold", 600, "normal"), ("SourceSerif4-SemiBoldItalic", 600, "italic")),
     }
     rules = []
-    for family, files in faces.items():
-        for name, weight, style in zip(files, (400, 400, 600), ("normal", "italic", "normal")):
+    for family, faces_for in faces.items():
+        for name, weight, style in faces_for:
             data = base64.b64encode((TEMPLATE_DIR.parent / "fonts" / f"{name}.woff2").read_bytes())
             rules.append(f'@font-face {{ font-family: "{family}"; font-style: {style}; font-weight: {weight}; '
                          f'src: url(data:font/woff2;base64,{data.decode("ascii")}) format("woff2"); }}')
