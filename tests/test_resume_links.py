@@ -1,6 +1,9 @@
+import base64
 import io
+import os
 import pathlib
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -9,6 +12,10 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "job-hunting" / "scripts"
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
+SAMPLE = FIXTURES / "resume-sample.md"
+SAMPLE_B = FIXTURES / "resume-sample-b.md"
+JUNIOR_MD = (FIXTURES / "scenarios" / "persona-junior-software-engineer-resume.md").read_text(encoding="utf-8")
 sys.path.insert(0, str(SCRIPTS))
 
 import build_resume as br  # noqa: E402
@@ -109,3 +116,91 @@ def test_contact_docx_puts_plain_items_first_and_short_links_on_a_second_line():
     assert lines[2] == "Kuala Lumpur | +60 12-345 6789 | a@b.co"
     assert lines[3] == "linkedin.com/in/ab | github.com/ab"
     assert "https://" not in "\n".join(lines)
+
+CONTACT_MDS = [
+    ("resume-sample", SAMPLE.read_text(encoding="utf-8")),
+    ("resume-sample-b", SAMPLE_B.read_text(encoding="utf-8")),
+    ("junior-persona", JUNIOR_MD),
+    ("long-linkedin", "# Lim Wei Jie\nSenior Software Engineer · Kuala Lumpur · +60 12-345 6789 · a@b.co · "
+                      "https://linkedin.com/in/lim-wei-jie-software-engineer\n## Summary\nHi.\n"),
+]
+
+CONTACT_BOUNDS_JS = """() => {
+  const rows = [...document.querySelectorAll("ul.contact")];
+  const out = [];
+  for (const ul of rows) {
+    const box = ul.closest(".sidebar") || ul;
+    const right = box.getBoundingClientRect().right;
+    for (const li of ul.children) {
+      if (!li.querySelector("a")) continue;
+      out.push({
+        text: li.innerText,
+        boxRight: Math.round(right),
+        aRight: Math.round(li.querySelector("a").getBoundingClientRect().right),
+        liScrollW: li.scrollWidth,
+        liClientW: li.clientWidth,
+      });
+    }
+  }
+  return out;
+}"""
+
+ID_WIDTH_JS = """() => Math.round(document.querySelector("header .id").getBoundingClientRect().width)"""
+
+browser = pytest.mark.browser
+
+
+@pytest.fixture(scope="module")
+def chromium_page():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    pw = sync_api.sync_playwright().start()
+    try:
+        browser = pw.chromium.launch()
+    except Exception as e:
+        pw.stop()
+        message = f"no Chromium backend can launch here: {e}"
+        if os.environ.get("JH_REQUIRE_BROWSER"):
+            pytest.fail(message)
+        pytest.skip(message)
+    page = browser.new_page(viewport={"width": 688, "height": 1000})
+    yield page
+    browser.close()
+    pw.stop()
+
+
+@browser
+@pytest.mark.parametrize("template", TEMPLATES)
+@pytest.mark.parametrize("name, md", CONTACT_MDS, ids=[case[0] for case in CONTACT_MDS])
+def test_contact_links_stay_inside_their_container(chromium_page, name, md, template):
+    chromium_page.set_content(br.html_str(br.parse_resume(md), template), wait_until="load")
+    chromium_page.emulate_media(media="print")
+    over = [row for row in chromium_page.evaluate(CONTACT_BOUNDS_JS)
+            if row["aRight"] > row["boxRight"] or row["liScrollW"] > row["liClientW"]]
+    assert not over, f"{name} [{template}]: {over}"
+
+
+def _main_html(md, template, photo=None):
+    try:
+        src = subprocess.check_output(
+            ["git", "-C", str(ROOT), "show", "main:skills/job-hunting/scripts/build_resume.py"],
+            text=True, encoding="utf-8", stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("no main branch here to compare the executive header against")
+    ns = {"__file__": str(SCRIPTS / "build_resume.py"), "__name__": "main_build_resume"}
+    exec(compile(src, "main_build_resume.py", "exec"), ns)
+    return ns["html_str"](ns["parse_resume"](md), template, photo)
+
+
+@browser
+def test_executive_header_keeps_the_contact_column_from_squeezing_the_id(chromium_page, tmp_path):
+    photo = tmp_path / "photo.png"
+    photo.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    for photo_path in (None, photo):
+        chromium_page.set_content(br.html_str(br.parse_resume(JUNIOR_MD), "executive", photo_path),
+                                  wait_until="load")
+        chromium_page.emulate_media(media="print")
+        width = chromium_page.evaluate(ID_WIDTH_JS)
+        chromium_page.set_content(_main_html(JUNIOR_MD, "executive", photo_path), wait_until="load")
+        chromium_page.emulate_media(media="print")
+        assert width == chromium_page.evaluate(ID_WIDTH_JS)
