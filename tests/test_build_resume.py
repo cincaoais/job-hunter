@@ -26,9 +26,9 @@ from _common import docx_text  # noqa: E402
 SAMPLE = FIXTURES / "resume-sample.md"
 SAMPLE_B = FIXTURES / "resume-sample-b.md"
 TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
-SKIP_LINE = (f"PDF skipped: no PDF renderer found in {sys.executable}; install into that Python: "
-             f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium "
-             "(or open the .html and print to PDF)")
+SKIP_LINE = (f"PDF skipped: no PDF renderer found in {sys.executable}; install Chrome or Edge, or run: "
+             f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium, "
+             "or open the .html and print to PDF")
 
 
 @pytest.fixture(scope="module")
@@ -401,6 +401,7 @@ def test_cli_pdf_skipped_without_renderer(md_copy, monkeypatch, capsys, stale):
     pdf = md_copy.with_suffix(".pdf")
     if stale:
         pdf.write_bytes(b"%PDF-1.7 old name")
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
     monkeypatch.setattr(br, "optional_import", lambda name: None)
     assert br.main([str(md_copy), "--pdf", "--template", "executive"]) == 0
     assert SKIP_LINE in capsys.readouterr().out
@@ -465,23 +466,16 @@ def test_cli_json_names_each_section_it_cannot_place(tmp_path, capsys):
     assert "Chess" not in md.with_suffix(".json").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("browsers_path, expected", [
-    ("/opt/pw-browsers", "it looked in PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers;"),
-    (None, "it looked in its default cache (PLAYWRIGHT_BROWSERS_PATH is unset);"),
-])
-def test_cli_pdf_says_how_to_fix_a_playwright_without_chromium(
-        md_copy, monkeypatch, capsys, browsers_path, expected):
-    if browsers_path is None:
-        monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
-    else:
-        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", browsers_path)
+def test_cli_pdf_says_how_to_fix_when_no_backend_works(md_copy, monkeypatch, capsys):
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
     mods = _fake_modules([], playwright_ok=False)
     monkeypatch.setattr(br, "optional_import", lambda name: mods["playwright.sync_api"]
                         if name == "playwright.sync_api" else None)
     assert br.main([str(md_copy), "--pdf"]) == 0
     captured = capsys.readouterr()
-    assert f"Chromium would not launch (RuntimeError: Executable doesn't exist); {expected} run: playwright install chromium" in captured.out
+    assert "PDF skipped" in captured.out and "install Chrome or Edge" in captured.out
     assert "playwright (RuntimeError: Executable doesn't exist)" in captured.err
+    assert "browser (no Chrome, Edge or Chromium found)" in captured.err
 
 
 class _FakePage:
@@ -521,24 +515,17 @@ def _fake_modules(log, playwright_ok):
         def __exit__(self, *exc):
             return False
 
-    def launch(headless=True, **kw):
-        log.append("cloakbrowser")
-        return _FakeBrowser(log)
-
-    return {"playwright.sync_api": type("M", (), {"sync_playwright": staticmethod(lambda: _PW())}),
-            "cloakbrowser": type("M", (), {"launch": staticmethod(launch)})}
+    return {"playwright.sync_api": type("M", (), {"sync_playwright": staticmethod(lambda: _PW())})}
 
 
-@pytest.mark.parametrize("playwright_ok, backend", [(True, "playwright"), (False, "cloakbrowser")])
-def test_cli_pdf_uses_the_first_backend_that_launches_and_closes_it(
-        md_copy, monkeypatch, capsys, playwright_ok, backend):
+def test_cli_pdf_uses_playwright_and_closes_it(md_copy, monkeypatch, capsys):
     log = []
-    mods = _fake_modules(log, playwright_ok)
+    mods = _fake_modules(log, True)
     monkeypatch.setattr(br, "optional_import", lambda name: mods.get(name))
     assert br.main([str(md_copy), "--pdf", "--template", "creative-sidebar"]) == 0
     pdf = md_copy.with_suffix(".pdf")
     assert pdf.read_bytes() == b"%PDF-1.7 fake A4" and str(pdf) in capsys.readouterr().out
-    assert log[0] == backend and "closed" in log
+    assert log[0] == "playwright" and "closed" in log
     assert sorted(p.name for p in md_copy.parent.iterdir()) == ["moneta-backend-v1.md", "moneta-backend-v1.pdf"]
 
 
