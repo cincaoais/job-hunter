@@ -89,7 +89,8 @@ scored low. Instead, recommend the two gallery templates that best fit the
 target industry, describe each in one line, and let the user pick.
 
 Software and engineering roles: single-column templates only (Chicago,
-Executive, Accent band); the sidebar template suits roles where design is the pitch.
+Executive, Accent band); Corporate sidebar suits client-facing, HR, ops and
+sales roles.
 
 **Archetype check (mandatory before recommending).** Classify the incoming
 resume in one line — column count, header style, accent color and
