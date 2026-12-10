@@ -89,7 +89,7 @@ scored low. Instead, recommend the two gallery templates that best fit the
 target industry, describe each in one line, and let the user pick.
 
 Software and engineering roles: single-column templates only (Chicago,
-Executive, Accent band); the sidebar ones suit roles where design is the pitch.
+Executive, Accent band); the sidebar template suits roles where design is the pitch.
 
 **Archetype check (mandatory before recommending).** Classify the incoming
 resume in one line — column count, header style, accent color and
@@ -114,9 +114,8 @@ between safest-conventional and visibly-redesigned.
 | **Executive** | `assets/templates/executive.html` | Single column, generous margins | Name at ~1.85× heading size; thin hairline rules; near-monochrome; whitespace does the talking | Senior/managerial roles in any conservative industry |
 | **Corporate sidebar** | `assets/templates/corporate-sidebar.html` | Two-column, light-tint sidebar (25–35% width) | Sidebar holds skills, certs, languages; main column keeps summary + experience + education | Standard corporate, client-facing, HR/ops/sales |
 | **Accent band** | `assets/templates/accent-band.html` | Single column + full-width solid accent header band | Name/title reversed out of the band; skill tags as subtle pills; clean sans | Tech, product, data — modern look without a sidebar |
-| **Creative sidebar** | `assets/templates/creative-sidebar.html` | Two-column, solid-accent sidebar | Saturated sidebar; skill tags; optional small headshot where the photo rule allows | Design, marketing, media, startup-facing roles |
 
-All five share the typography numbers below — they differ in structure and
+All four share the typography numbers below — they differ in structure and
 accent placement, so the same content drops into any of them.
 
 Typography numbers that work (any tier):
@@ -144,7 +143,7 @@ shell differs (the PDF makes each link's label clickable, and the .docx shows th
 - One run builds both —
   `sh ${CLAUDE_SKILL_DIR}/scripts/jh build_resume.py resumes/<file>.md --docx --pdf --template <name>`,
   where `<name>` is the gallery file's name (`chicago`, `executive`,
-  `corporate-sidebar`, `accent-band`, `creative-sidebar`). If the PDF
+  `corporate-sidebar`, `accent-band`). If the PDF
   step is skipped because no renderer is installed, follow the line the
   script prints.
 

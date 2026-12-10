@@ -44,7 +44,7 @@ def _docx_lines(md):
     return lines
 
 
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
 
 
 def _html(md, template="chicago"):

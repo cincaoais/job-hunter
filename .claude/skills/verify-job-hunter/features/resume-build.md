@@ -5,7 +5,7 @@ The user turns a resume markdown file into an ATS-safe `.docx` master (and optio
 ## Sub-features
 
 - `resume-docx` builds `<name>.docx` next to the markdown, standard library only.
-- `resume-pdf` renders a presentation PDF from a template (`chicago`, `executive`, `corporate-sidebar`, `accent-band`, `creative-sidebar`). Needs playwright + Chromium, or an installed Chrome, Edge or Chromium.
+- `resume-pdf` renders a presentation PDF from a template (`chicago`, `executive`, `corporate-sidebar`, `accent-band`). Needs playwright + Chromium, or an installed Chrome, Edge or Chromium.
 - `ats-keywords` reports must-have and nice-to-have keyword coverage against a saved posting.
 - `ats-lint` runs the 6-second lint and banned-phrase scan (`--lint`, `--slop`).
 

@@ -20,8 +20,8 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
   --json   JSON Resume v1 (portable resume data); a section it cannot place
            is left out and noted on stderr
 
-Templates: chicago (default), executive, corporate-sidebar, accent-band,
-creative-sidebar. --photo goes into the presentation copy only; the .docx
+Templates: chicago (default), executive, corporate-sidebar, accent-band.
+--photo goes into the presentation copy only; the .docx
 never carries one. A relative input missing from the current folder is tried
 under the workspace. Outputs land next to the resolved input with the same
 stem unless --out DIR is given, and each written path is printed.
@@ -52,8 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import optional_import, resolve_input, slugify, use_utf8_output  # noqa: E402
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
-SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
+SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar"})
 _NO_BROWSER = "browser (no Chrome, Edge or Chromium found)"
 
 

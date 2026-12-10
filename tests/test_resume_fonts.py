@@ -13,7 +13,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import build_resume as br  # noqa: E402
 
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
 FONT_FILES = (
     "Inter-Regular.woff2",
     "Inter-Italic.woff2",
