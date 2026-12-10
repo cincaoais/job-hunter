@@ -10,7 +10,8 @@
   var pxPerMm = probe.getBoundingClientRect().height; probe.parentNode.removeChild(probe);
   var toMm = function (v, d) { var n = parseFloat(v); return isNaN(n) ? d : /px$/i.test(v.trim()) ? n / pxPerMm : n; };
   var m = null, page = null, firstTop = null;
-  for (var i = 0; i < document.styleSheets.length; i++) { var rules = document.styleSheets[i].cssRules || [];
+  for (var i = 0; i < document.styleSheets.length; i++) {
+    var rules = document.styleSheets[i].cssRules || [];
     for (var j = 0; j < rules.length; j++) if (rules[j].type === 6) {
       if (rules[j].selectorText) firstTop = rules[j].style.getPropertyValue("margin-top");
       else page = rules[j].style;
@@ -56,5 +57,6 @@
     root.setAttribute("data-autofit", "k=" + k.toFixed(3));
     body.style.width = "";
   };
-  root.setAttribute("data-autofit", "k=1.000"); window.addEventListener("beforeprint", fit);
+  root.setAttribute("data-autofit", "k=1.000");
+  window.addEventListener("beforeprint", fit);
 })();
