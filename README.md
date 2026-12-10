@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="docs/workflow.svg" width="100%"
-       alt="How job-hunter works: a weekly loop of roles (Scout, Qualifier, Networker, Writer, you submit, Coach, Operations) around the ~/job-hunt workspace, with Strategist (market refresh, review, growth plan) feeding the loop, growth items due returning from Operations, and an offer branching to Negotiator and Onboarder">
+       alt="How job-hunter works: a weekly loop of roles (Scout, Qualifier, Networker, Writer, you submit with /job-hunter:apply, Coach, Operations) around the ~/job-hunt workspace, with Strategist (market refresh, review, growth plan) feeding the loop, growth items due returning from Operations, and an offer branching to Negotiator and Onboarder">
 </p>
 
 A Claude Code plugin that works as a job-search agent and career coach for tech and other white-collar roles,
