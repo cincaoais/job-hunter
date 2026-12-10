@@ -166,8 +166,8 @@ text-layer check. Always for one posting: none named → ask which job.
   content; standard headings and fonts. Market norms decide photo and
   personal details: `markets/<cc>.md` §4 — ask, don't assume.
 - **Software roles only:** the PDF design is single column (its text extracts
-  in one reading order); the sidebar designs are for roles where design is
-  the pitch.
+  in one reading order); Corporate sidebar is for client-facing, HR, ops and
+  sales roles.
 - **Versioning:** every tailored resume and letter is its own file,
   `resumes/<company>-<role>-vN.md` or `letters/<company>-<role>-vN.md`, v1
   first. Edit in place until it goes out; a change after that is vN+1, never

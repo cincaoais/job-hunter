@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{name}} — Resume</title>
 <style>
+{{fonts}}
 /* Corporate sidebar — full-width masthead, then two columns: a light-tint
    30% sidebar (contact, skills, certifications, languages) and a 70% main
    column (summary, experience, education). */
@@ -23,7 +24,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #fff; }
 body {
-  font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: "Inter", "Segoe UI", Arial, sans-serif;
   font-variant-ligatures: none;
   font-size: var(--body);
   line-height: 1.45;
@@ -71,6 +72,7 @@ h1 { font-size: var(--name); font-weight: 600; line-height: 1.15; }
 .sidebar .section-title { font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.08em; }
 .contact { list-style: none; padding: 0; }
 .contact li { overflow-wrap: break-word; font-size: 9pt; }
+.sidebar .contact li { white-space: normal; }
 .contact li + li { margin-top: 2pt; }
 
 .entry { break-inside: avoid; }

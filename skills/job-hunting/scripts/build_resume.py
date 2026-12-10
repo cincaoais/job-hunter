@@ -13,15 +13,16 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
            headers or footers
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
-           cloakbrowser), then a `PDF: N page(s)` line. The PDF is never
-           shrunk; over the length rule, cut content. With no renderer the
-           .html is written instead and a "PDF skipped" line says how to get
-           the PDF
+           an installed Edge, Chrome or Chromium), then a `PDF: N page(s)`
+           line. Font sizes never change; a small spill tightens spacing,
+           otherwise over the length rule, cut content.
+           With no renderer the .html is written instead and a "PDF skipped"
+           line says how to get the PDF
   --json   JSON Resume v1 (portable resume data); a section it cannot place
            is left out and noted on stderr
 
-Templates: chicago (default), executive, corporate-sidebar, accent-band,
-creative-sidebar. --photo goes into the presentation copy only; the .docx
+Templates: chicago (default), executive, corporate-sidebar, accent-band.
+--photo goes into the presentation copy only; the .docx
 never carries one. A relative input missing from the current folder is tried
 under the workspace. Outputs land next to the resolved input with the same
 stem unless --out DIR is given, and each written path is printed.
@@ -33,11 +34,14 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
+import functools
 import html
 import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -49,15 +53,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import optional_import, resolve_input, slugify, use_utf8_output  # noqa: E402
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
-SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
+SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar"})
+_NO_BROWSER = "browser (no Chrome, Edge or Chromium found)"
 
 
 def pdf_skipped() -> str:
     py = sys.executable
-    return (f"PDF skipped: no PDF renderer found in {py}; install into that Python: "
-            f"{py} -m pip install playwright && {py} -m playwright install chromium "
-            "(or open the .html and print to PDF)")
+    return (f"PDF skipped: no PDF renderer found in {py}; install Chrome or Edge, or run: "
+            f"{py} -m pip install playwright && {py} -m playwright install chromium, "
+            "or open the .html and print to PDF")
 
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
@@ -370,9 +375,9 @@ _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _DOC_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1134
+PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1008
 TEXT_W = PAGE_W - 2 * MARGIN
-_ACCENT_HEX = "1F3864"
+_ACCENT_HEX = "334155"
 _XML_BAD_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
@@ -402,7 +407,10 @@ def _runs(text: str, links: dict[str, str]) -> str:
         elif kind == "italic":
             out.append(_run(t, italic=True))
         elif kind == "link":
-            out.append(_link_run(_run(_link_plain(t, u)), u, links))
+            if t.strip() in (u, _short_url(u)):
+                out.append(_link_run(_run(_short_url(u)), u, links))
+            else:
+                out.append(_link_run(_run(t), u, links) + _run(f" ({_short_url(u)})", bold=False))
         else:
             out.append(_run(t))
     return "".join(out)
@@ -423,6 +431,10 @@ def _p(runs: str, style: str | None = None, bullet: bool = False, right_tab: boo
 
 
 def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
+    def date_run(text: str) -> str:
+        return (f'<w:r>{_rpr(19, color="555555", off_bold=True)}'
+                f'<w:t xml:space="preserve">{_x(text)}</w:t></w:r>')
+
     out = []
     if e["labeled"]:
         out.append(_p(_run(f"{_plain(e['heading'])}: ", bold=True) + _runs(" ".join(e["lines"]), links), bullet=True))
@@ -432,11 +444,11 @@ def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
             if e["org_loc"]:
                 runs += _run(f" — {_plain(e['org_loc'])}", bold=False)
             if e["dates"]:
-                runs += _TAB_RUN + _run(e["dates"], bold=False)
+                runs += _TAB_RUN + date_run(e["dates"])
             out.append(_p(runs, style="Heading2"))
         for line in e["lines"]:
             text, date = _split_trailing_date(line)
-            out.append(_p(_runs(text, links) + (_TAB_RUN + _run(date) if date else ""), right_tab=bool(date)))
+            out.append(_p(_runs(text, links) + (_TAB_RUN + date_run(date) if date else ""), right_tab=bool(date)))
         for g in e["groups"]:
             label = _run(f"{g['label']}: ", bold=True) if g["label"] else ""
             out.append(_p(label + _run(", ".join(g["items"]))))
@@ -444,12 +456,18 @@ def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
     return out
 
 
-def _contact_runs(items: list[str], links: dict[str, str]) -> str:
-    runs = []
+def _contact_runs(items: list[str], links: dict[str, str]) -> list[str]:
+    plain, urls = [], []
     for item in items:
         kind = _contact_kind(item)
-        runs.append(_link_run(_run(item), f"mailto:{item}" if kind == "email" else item if kind == "url" else "", links))
-    return _run(" | ").join(runs)
+        if kind == "email":
+            plain.append(_link_run(_run(item), f"mailto:{item}", links))
+        elif kind == "url":
+            urls.append(_link_run(_run(_short_url(item)), item, links))
+        else:
+            plain.append(_run(item))
+    rows = [_p(_run(" | ").join(group)) for group in (plain, urls) if group]
+    return rows
 
 
 def _docx_document(resume: dict, links: dict[str, str]) -> str:
@@ -457,7 +475,7 @@ def _docx_document(resume: dict, links: dict[str, str]) -> str:
     if resume["headline"]:
         body.append(_p(_run(_plain(resume["headline"])), style="Subtitle"))
     if resume["contact"]:
-        body.append(_p(_contact_runs(resume["contact"], links)))
+        body.extend(_contact_runs(resume["contact"], links))
     for section in resume["sections"]:
         if section["title"]:
             body.append(_p(_run(_plain(section["title"])), style="Heading1"))
@@ -470,8 +488,11 @@ def _docx_document(resume: dict, links: dict[str, str]) -> str:
             f'{"".join(body)}{sect}</w:body></w:document>')
 
 
-def _rpr(size_half_pts: int, bold: bool = False, color: str | None = None) -> str:
-    return ("<w:rPr>" + ("<w:b/><w:bCs/>" if bold else "") + (f'<w:color w:val="{color}"/>' if color else "")
+def _rpr(size_half_pts: int, bold: bool = False, color: str | None = None,
+         caps: bool = False, spacing: int | None = None, off_bold: bool = False) -> str:
+    return ("<w:rPr>" + ("<w:b/><w:bCs/>" if bold else '<w:b w:val="0"/><w:bCs w:val="0"/>' if off_bold else "")
+            + ("<w:caps/>" if caps else "") + (f'<w:color w:val="{color}"/>' if color else "")
+            + (f'<w:spacing w:val="{spacing}"/>' if spacing else "")
             + f'<w:sz w:val="{size_half_pts}"/><w:szCs w:val="{size_half_pts}"/></w:rPr>')
 
 
@@ -484,20 +505,21 @@ def _style(style_id: str, name: str, ppr: str, rpr: str, default: bool = False, 
 def _docx_styles() -> str:
     font = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>'
     return (f'{_XML_DECL}<w:styles xmlns:w="{_W_NS}"><w:docDefaults>'
-            f'<w:rPrDefault><w:rPr>{font}<w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault>'
-            '<w:pPrDefault><w:pPr><w:spacing w:after="40" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
+            f'<w:rPrDefault><w:rPr>{font}<w:color w:val="1A1A1A"/><w:sz w:val="21"/><w:szCs w:val="21"/>'
+            '<w:lang w:val="en-US"/></w:rPr></w:rPrDefault>'
+            '<w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
             "</w:docDefaults>"
-            + _style("Normal", "Normal", '<w:spacing w:after="40"/>', _rpr(21), default=True)
+            + _style("Normal", "Normal", '<w:spacing w:after="60"/>', _rpr(21, color="1A1A1A"), default=True)
             + _style("Title", "Title", '<w:spacing w:after="20"/>', _rpr(40, bold=True), ui=10)
-            + _style("Subtitle", "Subtitle", '<w:spacing w:after="20"/>', _rpr(24, color=_ACCENT_HEX), ui=11)
+            + _style("Subtitle", "Subtitle", '<w:spacing w:after="40"/>', _rpr(22, color="555555"), ui=11)
             + _style("Heading1", "heading 1",
-                     f'<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="{_ACCENT_HEX}"/>'
-                     '</w:pBdr><w:spacing w:before="220" w:after="80"/><w:outlineLvl w:val="0"/>',
-                     _rpr(26, bold=True, color=_ACCENT_HEX), ui=9)
+                     f'<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="2" w:color="{_ACCENT_HEX}"/>'
+                     '</w:pBdr><w:spacing w:before="220" w:after="120"/><w:outlineLvl w:val="0"/>',
+                     _rpr(22, bold=True, caps=True, spacing=15), ui=9)
             + _style("Heading2", "heading 2",
                      f'<w:keepNext/><w:tabs><w:tab w:val="right" w:pos="{TEXT_W}"/></w:tabs>'
-                     '<w:spacing w:before="140" w:after="20"/><w:outlineLvl w:val="1"/>',
-                     _rpr(22, bold=True), ui=9)
+                     '<w:spacing w:before="120" w:after="60"/><w:outlineLvl w:val="1"/>',
+                     _rpr(21, bold=True), ui=9)
             + "</w:styles>")
 
 
@@ -506,7 +528,7 @@ def _docx_numbering() -> str:
     return (f'{_XML_DECL}<w:numbering xmlns:w="{_W_NS}"><w:abstractNum w:abstractNumId="0">'
             '<w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/>'
             '<w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0B7;"/><w:lvlJc w:val="left"/>'
-            '<w:pPr><w:ind w:left="357" w:hanging="357"/></w:pPr>'
+            '<w:pPr><w:ind w:left="320" w:hanging="220"/></w:pPr>'
             '<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:hint="default"/></w:rPr></w:lvl>'
             '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>')
 
@@ -608,9 +630,9 @@ def _inline_html(text: str) -> str:
             out.append(f"<em>{_text_html(t)}</em>")
         elif kind == "link" and (href := _safe_href(u)):
             if t.strip() in (u, _short_url(u)):
-                out.append(f'<a class="url" href="{_esc(href)}">{_esc(t)}</a>')
+                out.append(f'<a class="url" href="{_esc(href)}">{_esc(_short_url(u))}</a>')
             else:
-                out.append(f'<a href="{_esc(href)}">{_esc(t)}</a><span class="url"> {_esc(_short_url(u))}</span>')
+                out.append(f'<a href="{_esc(href)}">{_esc(t)}</a>')
         else:
             out.append(_text_html(t))
     return "".join(out)
@@ -671,18 +693,22 @@ def _section_html(section: dict) -> str:
 
 
 def _contact_html(items: list[str]) -> str:
-    lis = []
+    plain, urls = [], []
     for item in items:
         kind = _contact_kind(item)
         if kind == "email":
-            lis.append(f'<li class="contact-email"><a href="mailto:{_esc(item)}">{_esc(item)}</a></li>')
+            plain.append(f'<li class="nb contact-email"><a href="mailto:{_esc(item)}">{_esc(item)}</a></li>')
         elif kind == "url":
-            lis.append(f'<li class="contact-url"><a href="{_esc(_full_url(item))}">{_esc(_short_url(item))}</a></li>')
+            urls.append(f'<li class="nb contact-url"><a href="{_esc(_full_url(item))}">{_esc(_short_url(item))}</a></li>')
         elif kind == "phone":
-            lis.append(f'<li class="contact-phone">{_esc(item)}</li>')
+            plain.append(f'<li class="nb contact-phone">{_esc(item)}</li>')
         else:
-            lis.append(f'<li class="contact-location">{_esc(item)}</li>')
-    return f'<ul class="contact">{"".join(lis)}</ul>' if lis else ""
+            plain.append(f'<li class="nb contact-location">{_esc(item)}</li>')
+    if not plain and not urls:
+        return ""
+    items = plain + ([f'<li class="contact-break" aria-hidden="true" style="flex-basis:100%;width:100%;'
+                      'height:0;margin:0;padding:0;border:0"></li>'] if plain and urls else []) + urls
+    return f'<ul class="contact">{"".join(items)}</ul>'
 
 
 _PHOTO_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -701,6 +727,23 @@ def is_sidebar_section(title: str) -> bool:
     return bool(_SIDEBAR_RE.search(title)) and not _MAIN_ONLY_RE.search(title)
 
 
+@functools.lru_cache(maxsize=1)
+def _fonts_css() -> str:
+    faces = {
+        "Inter": (("Inter-Regular", 400, "normal"), ("Inter-Italic", 400, "italic"),
+                  ("Inter-SemiBold", 600, "normal"), ("Inter-SemiBoldItalic", 600, "italic")),
+        "Source Serif 4": (("SourceSerif4-Regular", 400, "normal"), ("SourceSerif4-Italic", 400, "italic"),
+                           ("SourceSerif4-SemiBold", 600, "normal"), ("SourceSerif4-SemiBoldItalic", 600, "italic")),
+    }
+    rules = []
+    for family, faces_for in faces.items():
+        for name, weight, style in faces_for:
+            data = base64.b64encode((TEMPLATE_DIR.parent / "fonts" / f"{name}.woff2").read_bytes())
+            rules.append(f'@font-face {{ font-family: "{family}"; font-style: {style}; font-weight: {weight}; '
+                         f'src: url(data:font/woff2;base64,{data.decode("ascii")}) format("woff2"); }}')
+    return "\n".join(rules)
+
+
 def html_str(resume: dict, template_name: str, photo=None) -> str:
     if template_name not in TEMPLATES:
         raise ValueError(f"unknown template {template_name!r} (choose: {', '.join(TEMPLATES)})")
@@ -714,12 +757,81 @@ def html_str(resume: dict, template_name: str, photo=None) -> str:
         "sections_html": "\n".join(_section_html(s) for s, side in zip(resume["sections"], to_side) if not side),
         "sidebar_html": "\n".join(_section_html(s) for s, side in zip(resume["sections"], to_side) if side),
         "photo_html": _photo_html(photo, resume["name"]) if photo else "",
+        "fonts": _fonts_css(),
     }
-    return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
+    html = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
+    autofit = (TEMPLATE_DIR / "autofit.js").read_text(encoding="utf-8")
+    return html.replace("</body>", f"<script>{autofit}</script>\n</body>", 1)
 
 
 def _count_pages(pdf: Path) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
+
+
+def _browser_candidates() -> list[Path]:
+    if sys.platform == "win32":
+        roots = (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"),
+                 os.environ.get("LOCALAPPDATA"))
+        rels = ("Microsoft\\Edge\\Application\\msedge.exe",
+                "Google\\Chrome\\Application\\chrome.exe",
+                "Chromium\\Application\\chrome.exe")
+        return [Path(root) / rel for root in roots if root for rel in rels]
+    if sys.platform == "darwin":
+        apps = (("Google Chrome", "Google Chrome"), ("Microsoft Edge", "Microsoft Edge"),
+                ("Chromium", "Chromium"))
+        return [base / f"{app}.app" / "Contents" / "MacOS" / exe
+                for base in (Path("/Applications"), Path.home() / "Applications")
+                for app, exe in apps]
+    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+             "microsoft-edge")
+    return [Path(found) for name in names if (found := shutil.which(name))]
+
+
+def _find_browser() -> Path | None:
+    preferred = os.environ.get("JH_BROWSER")
+    if preferred:
+        path = Path(preferred)
+        if path.is_file():
+            return path
+        found = shutil.which(preferred)
+        return Path(found) if found else None
+    return next((path for path in _browser_candidates() if path.is_file()), None)
+
+
+def _browser_name(browser: Path) -> str:
+    name = browser.name.lower()
+    if "edge" in name:
+        return "msedge"
+    if "chromium" in name:
+        return "chromium"
+    if "chrome" in name:
+        return "chrome"
+    return browser.name
+
+
+def _print_with_browser(browser: Path, page_url: str, out: Path, fit: dict) -> None:
+    stale = out.read_bytes() if out.is_file() else None
+    out.unlink(missing_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="jh-pdf-") as profile:
+            try:
+                proc = subprocess.run(
+                    [str(browser), "--headless=new", "--disable-gpu", "--no-first-run",
+                     "--no-default-browser-check", "--no-pdf-header-footer",
+                     f"--user-data-dir={profile}", f"--print-to-pdf={out.resolve()}", page_url],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("timed out after 60s") from exc
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            lines = [line for line in (proc.stderr or proc.stdout or "").splitlines() if line.strip()]
+            errors = [line for line in lines if "error" in line.lower()]
+            reason = errors[-1] if errors else (lines[-1] if lines else f"exit {proc.returncode}")
+            raise RuntimeError(re.sub(r"^\[[^\]]*\]\s*", "", reason).strip()[:200])
+    except Exception:
+        if stale is not None:
+            out.write_bytes(stale)
+        raise
+    fit["pages"] = _count_pages(out)
 
 
 def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
@@ -754,17 +866,16 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
                 return "playwright"
             except Exception as exc:  # noqa: BLE001 — missing browser build, sandbox, event loop: next backend
                 failures.append(f"playwright ({_failure_reason(exc)})")
-        cloak = optional_import("cloakbrowser")
-        if cloak is not None:
+        browser = _find_browser()
+        if browser is not None:
+            backend = _browser_name(browser)
             try:
-                try:  # no fingerprint spoofing: it can hide installed fonts from the print
-                    browser = cloak.launch(headless=True, stealth_args=False)
-                except TypeError:
-                    browser = cloak.launch(headless=True)
-                _print_pdf(browser, page_url, out, fit)
-                return "cloakbrowser"
+                _print_with_browser(browser, page_url, out, fit)
+                return backend
             except Exception as exc:  # noqa: BLE001
-                failures.append(f"cloakbrowser ({_failure_reason(exc)})")
+                failures.append(f"{backend} ({_failure_reason(exc)})")
+        else:
+            failures.append(_NO_BROWSER)
         return None
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -1038,10 +1149,14 @@ def main(argv=None) -> int:
                          else "its default cache (PLAYWRIGHT_BROWSERS_PATH is unset)")
                 print(pdf_skipped() if reason is None else
                       f"PDF skipped: playwright is installed but Chromium would not launch ({reason}); "
-                      f"it looked in {where}; "
-                      "run: playwright install chromium (or open the .html and print to PDF)")
-                if failures:
-                    print(f"note: installed but failed: {', '.join(failures)}", file=sys.stderr)
+                      f"it looked in {where}; run: playwright install chromium; "
+                      "or install Chrome or Edge, or open the .html and print to PDF")
+                if _NO_BROWSER in failures:
+                    print("note: no Chrome, Edge or Chromium found "
+                          "(JH_BROWSER is unset or points to a missing file)", file=sys.stderr)
+                tried = [f for f in failures if f != _NO_BROWSER]
+                if tried:
+                    print(f"note: installed but failed: {', '.join(tried)}", file=sys.stderr)
         if a.json:
             notes: list[str] = []
             write(".json", json.dumps(json_resume(resume, notes), indent=2, ensure_ascii=False) + "\n")

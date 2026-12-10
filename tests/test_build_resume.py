@@ -25,10 +25,10 @@ from _common import docx_text  # noqa: E402
 
 SAMPLE = FIXTURES / "resume-sample.md"
 SAMPLE_B = FIXTURES / "resume-sample-b.md"
-TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
-SKIP_LINE = (f"PDF skipped: no PDF renderer found in {sys.executable}; install into that Python: "
-             f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium "
-             "(or open the .html and print to PDF)")
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band")
+SKIP_LINE = (f"PDF skipped: no PDF renderer found in {sys.executable}; install Chrome or Edge, or run: "
+             f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium, "
+             "or open the .html and print to PDF")
 
 
 @pytest.fixture(scope="module")
@@ -50,7 +50,8 @@ def _json(md):
 
 SAMPLE_DOCX_TEXT = """Arif Rahman
 Backend Engineer
-Kuala Lumpur, Malaysia | +60 12-345 6789 | arif.rahman@example.com | https://linkedin.com/in/arif-rahman-example | https://github.com/arif-rahman-example
+Kuala Lumpur, Malaysia | +60 12-345 6789 | arif.rahman@example.com
+linkedin.com/in/arif-rahman-example | github.com/arif-rahman-example
 Summary
 Backend engineer with 4 years building payment and logistics systems in Go and Python. Cut payment webhook failures from 2.1% to 0.4% at Moneta Pay; now aiming at senior backend roles in fintech.
 Experience
@@ -70,7 +71,8 @@ AWS Solutions Architect – Associate — Amazon Web Services\t2024"""
 
 SAMPLE_B_DOCX_TEXT = """Mei Ling Tan
 Data Analyst
-Singapore | +65 9123 4567 | meiling.tan@example.com | linkedin.com/in/meiling-tan-example
+Singapore | +65 9123 4567 | meiling.tan@example.com
+linkedin.com/in/meiling-tan-example
 Summary
 Former secondary-school maths teacher moving into data analysis: eight years turning results data into decisions, now certified in SQL and Power BI.
 Core skills & proof
@@ -146,12 +148,12 @@ def test_docx_is_a_well_formed_package_without_tables_or_drawings(resume):
     assert ET.fromstring(parts["docProps/core.xml"]).findtext("{http://purl.org/dc/elements/1.1/}title") == "Arif Rahman"
 
 
-A4_MM, MARGIN_MM = (210, 297), 20
+A4_MM, MARGIN_MM = (210, 297), 17.78
 TWIPS_PER_MM = 1440 / 25.4
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
-def test_docx_page_is_a_4_with_20mm_margins_and_dates_at_the_text_edge(resume):
+def test_docx_page_is_a_4_with_narrow_margins_and_dates_at_the_text_edge(resume):
     parts = _parts(br.docx_bytes(resume))
     doc, styles = ET.fromstring(parts["word/document.xml"]), ET.fromstring(parts["word/styles.xml"])
     page, margin = doc.find(f".//{W}pgSz"), doc.find(f".//{W}pgMar")
@@ -197,9 +199,9 @@ class _Links(HTMLParser):
      [("https://x.io/a/design_(v2).md", "design (v2)")]),
     ("[Snake](https://en.wikipedia.org/wiki/Snake_(video_game)).",
      [("https://en.wikipedia.org/wiki/Snake_(video_game)", "Snake")]),
-    ("Demo at https://x.io/demo/, then done", [("https://x.io/demo/", "https://x.io/demo/")]),
-    ("Use <https://example.com/x_y_z> here", [("https://example.com/x_y_z", "https://example.com/x_y_z")]),
-    ("(see https://x.io/a)", [("https://x.io/a", "https://x.io/a")]),
+    ("Demo at https://x.io/demo/, then done", [("https://x.io/demo/", "x.io/demo")]),
+    ("Use <https://example.com/x_y_z> here", [("https://example.com/x_y_z", "example.com/x_y_z")]),
+    ("(see https://x.io/a)", [("https://x.io/a", "x.io/a")]),
 ])
 def test_html_urls_become_whole_links_with_their_label(bullet, links):
     html = br.html_str(br.parse_resume(f"# A B\n## Experience\n### Dev — Acme · 2024\n- {bullet}\n"), "chicago")
@@ -207,10 +209,11 @@ def test_html_urls_become_whole_links_with_their_label(bullet, links):
     assert "&lt;https" not in html
 
 
-def test_html_project_link_shows_its_address_after_the_label():
+def test_html_labelled_link_shows_only_its_label():
     md = "# A B\n## Projects\n### [Parcel Tracker](https://www.github.com/u/parcel-tracker/) — Laravel · 2025\n"
-    assert ('<a href="https://www.github.com/u/parcel-tracker/">Parcel Tracker</a>'
-            '<span class="url"> github.com/u/parcel-tracker</span>') in br.html_str(br.parse_resume(md), "chicago")
+    html = br.html_str(br.parse_resume(md), "chicago")
+    assert '<a href="https://www.github.com/u/parcel-tracker/">Parcel Tracker</a>' in html
+    assert 'class="url"' not in html and 'github.com/u/parcel-tracker</span>' not in html
 
 
 def test_docx_links_are_clickable_and_the_text_stays_plain():
@@ -223,9 +226,9 @@ def test_docx_links_are_clickable_and_the_text_stays_plain():
         "mailto:a@b.co", "https://github.com/ab", "https://github.com/ab/parcel",
         "https://x.io/d_(v2).md", "https://x.io/demo"]
     assert docx_text(data).splitlines() == [
-        "A B", "Dev", "a@b.co | https://github.com/ab", "Projects",
-        "Parcel (https://github.com/ab/parcel) — Laravel\t2025",
-        "- see write-up (https://x.io/d_(v2).md) and https://x.io/demo"]
+        "A B", "Dev", "a@b.co", "github.com/ab", "Projects",
+        "Parcel (github.com/ab/parcel) — Laravel\t2025",
+        "- see write-up (x.io/d_(v2).md) and x.io/demo"]
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -236,7 +239,7 @@ def test_html_each_template(resume, template):
     assert "{{" not in out and "}}" not in out
     assert "<img" not in out
     assert "Cloud &amp; data" in out
-    assert not re.search(r"<link[^>]+stylesheet|<script\b|@import|fonts\.googleapis", out)
+    assert not re.search(r"<link[^>]+stylesheet|<script[^>]+src=|@import|fonts\.googleapis", out)
     assert out.index("<h1>Arif Rahman</h1>") < out.index("arif.rahman@example.com")
 
 
@@ -250,13 +253,13 @@ def test_html_keeps_a_short_hyphenated_word_whole_but_lets_an_address_wrap():
         assert out.count('<span class="nb">month-end</span>') == 2
         assert not re.search(r'(?:href="[^"]*|class="url"[^>]*>[^<]*|www\.)<span class="nb"', out)
         assert 'class="nb">my-site' not in out and 'class="nb">my-notes' not in out
-        assert '<a class="url" href="https://my-site.io/e-invoicing-guide">https://my-site.io/e-invoicing-guide</a>' in out
+        assert '<a class="url" href="https://my-site.io/e-invoicing-guide">my-site.io/e-invoicing-guide</a>' in out
         assert '<a href="https://x.io/my-notes">my-notes</a>' in out
 
 
 @pytest.mark.parametrize("template, sidebar", [
     ("chicago", False), ("executive", False), ("accent-band", False),
-    ("corporate-sidebar", True), ("creative-sidebar", True)])
+    ("corporate-sidebar", True)])
 def test_html_sidebar_split(resume, template, sidebar):
     out = br.html_str(resume, template)
     m = re.search(r'<aside\b[^>]*class="[^"]*sidebar[^"]*"[^>]*>(.*?)</aside>', out, re.S)
@@ -277,7 +280,7 @@ def test_html_escapes_text():
 def test_html_photo_only_when_given(resume, tmp_path):
     png = tmp_path / "me.png"
     png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-    assert re.search(r'<img [^>]*src="data:image/png;base64,', br.html_str(resume, "creative-sidebar", photo=png))
+    assert re.search(r'<img [^>]*src="data:image/png;base64,', br.html_str(resume, "corporate-sidebar", photo=png))
     for template in TEMPLATES:
         assert "<img" in br.html_str(resume, template, photo=png)
 
@@ -401,6 +404,7 @@ def test_cli_pdf_skipped_without_renderer(md_copy, monkeypatch, capsys, stale):
     pdf = md_copy.with_suffix(".pdf")
     if stale:
         pdf.write_bytes(b"%PDF-1.7 old name")
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
     monkeypatch.setattr(br, "optional_import", lambda name: None)
     assert br.main([str(md_copy), "--pdf", "--template", "executive"]) == 0
     assert SKIP_LINE in capsys.readouterr().out
@@ -465,6 +469,19 @@ def test_cli_json_names_each_section_it_cannot_place(tmp_path, capsys):
     assert "Chess" not in md.with_suffix(".json").read_text(encoding="utf-8")
 
 
+def test_cli_pdf_says_how_to_fix_when_no_backend_works(md_copy, monkeypatch, capsys):
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
+    mods = _fake_modules([], playwright_ok=False)
+    monkeypatch.setattr(br, "optional_import", lambda name: mods["playwright.sync_api"]
+                        if name == "playwright.sync_api" else None)
+    assert br.main([str(md_copy), "--pdf"]) == 0
+    captured = capsys.readouterr()
+    assert "PDF skipped" in captured.out and "install Chrome or Edge" in captured.out
+    assert "playwright (RuntimeError: Executable doesn't exist)" in captured.err
+    assert "note: no Chrome, Edge or Chromium found" in captured.err
+    assert "installed but failed: browser" not in captured.err
+
+
 @pytest.mark.parametrize("browsers_path, expected", [
     ("/opt/pw-browsers", "it looked in PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers;"),
     (None, "it looked in its default cache (PLAYWRIGHT_BROWSERS_PATH is unset);"),
@@ -475,13 +492,16 @@ def test_cli_pdf_says_how_to_fix_a_playwright_without_chromium(
         monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     else:
         monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", browsers_path)
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
     mods = _fake_modules([], playwright_ok=False)
     monkeypatch.setattr(br, "optional_import", lambda name: mods["playwright.sync_api"]
                         if name == "playwright.sync_api" else None)
     assert br.main([str(md_copy), "--pdf"]) == 0
     captured = capsys.readouterr()
-    assert f"Chromium would not launch (RuntimeError: Executable doesn't exist); {expected} run: playwright install chromium" in captured.out
+    assert (f"Chromium would not launch (RuntimeError: Executable doesn't exist); {expected} "
+            "run: playwright install chromium") in captured.out
     assert "playwright (RuntimeError: Executable doesn't exist)" in captured.err
+    assert "note: no Chrome, Edge or Chromium found" in captured.err
 
 
 class _FakePage:
@@ -521,24 +541,32 @@ def _fake_modules(log, playwright_ok):
         def __exit__(self, *exc):
             return False
 
-    def launch(headless=True, **kw):
-        log.append("cloakbrowser")
-        return _FakeBrowser(log)
-
-    return {"playwright.sync_api": type("M", (), {"sync_playwright": staticmethod(lambda: _PW())}),
-            "cloakbrowser": type("M", (), {"launch": staticmethod(launch)})}
+    return {"playwright.sync_api": type("M", (), {"sync_playwright": staticmethod(lambda: _PW())})}
 
 
-@pytest.mark.parametrize("playwright_ok, backend", [(True, "playwright"), (False, "cloakbrowser")])
+@pytest.mark.parametrize("playwright_ok, backend", [(True, "playwright"), (False, "chrome")])
 def test_cli_pdf_uses_the_first_backend_that_launches_and_closes_it(
         md_copy, monkeypatch, capsys, playwright_ok, backend):
     log = []
     mods = _fake_modules(log, playwright_ok)
     monkeypatch.setattr(br, "optional_import", lambda name: mods.get(name))
-    assert br.main([str(md_copy), "--pdf", "--template", "creative-sidebar"]) == 0
+    if not playwright_ok:
+        monkeypatch.setattr(br, "_find_browser", lambda: pathlib.Path("chrome.exe"))
+
+        def fake_print(browser, page_url, out, fit):
+            out.write_bytes(b"%PDF-1.4\n<< /Type /Page >>\n")
+            fit["pages"] = 1
+
+        monkeypatch.setattr(br, "_print_with_browser", fake_print)
+    assert br.main([str(md_copy), "--pdf", "--template", "corporate-sidebar"]) == 0
     pdf = md_copy.with_suffix(".pdf")
-    assert pdf.read_bytes() == b"%PDF-1.7 fake A4" and str(pdf) in capsys.readouterr().out
-    assert log[0] == backend and "closed" in log
+    assert str(pdf) in capsys.readouterr().out
+    if playwright_ok:
+        assert pdf.read_bytes() == b"%PDF-1.7 fake A4"
+        assert log[0] == backend and "closed" in log
+    else:
+        assert pdf.read_bytes().count(b"/Type /Page") == 1
+        assert log == []
     assert sorted(p.name for p in md_copy.parent.iterdir()) == ["moneta-backend-v1.md", "moneta-backend-v1.pdf"]
 
 
@@ -616,7 +644,7 @@ def test_template_stylesheet_carries_the_print_rule(template, rule):
     assert re.search(PRINT_RULES[rule], css), f"{template}: {rule}"
 
 
-@pytest.mark.parametrize("template", ("corporate-sidebar", "creative-sidebar"))
+@pytest.mark.parametrize("template", ("corporate-sidebar",))
 def test_sidebar_templates_space_a_prose_skill_line_from_the_groups_below_it(template):
     css = (br.TEMPLATE_DIR / f"{template}.html").read_text(encoding="utf-8")
     assert re.search(r"\.line \+ \.skills[^{]*\{[^}]*margin-top", css)
@@ -734,10 +762,23 @@ def test_pdf_text_layer_starts_with_the_name(printed_by_template, template):
 
 @browser
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_pdf_text_layer_carries_the_project_url(printed_by_template, template):
+def test_pdf_text_layer_shows_link_labels_and_short_bare_urls(printed_by_template, template):
     text = "".join(printed_by_template[template].lines).replace(" ", "")   # a long URL wraps at a hyphen
-    assert "github.com/weijie-lim-example/parcel-tracker" in text
-    assert "github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" in text
+    assert "ParcelTracker" in text and "write-up" in text
+    assert "github.com/weijie-lim-example/parcel-tracker" not in text
+    assert "github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" not in text
+    assert "github.com/weijie-lim-example/asm_snake" in text
+
+
+@browser
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_pdf_link_annotations_carry_the_project_urls(printed_by_template, template):
+    pymupdf = pytest.importorskip("pymupdf")
+    doc = pymupdf.open(printed_by_template[template].pdf)
+    uris = {link.get("uri") for page in doc for link in page.get_links()}
+    doc.close()
+    assert "https://github.com/weijie-lim-example/parcel-tracker" in uris
+    assert "https://github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" in uris
 
 
 def _reading(printed):
