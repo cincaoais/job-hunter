@@ -139,7 +139,7 @@ layouts do **not** survive docx generation reliably — build the
 presentation copy as **HTML/CSS rendered to PDF** (one file, print CSS,
 exact page size): multi-column grids, tint blocks, and image placement
 hold precisely there. Content stays the master's wording; only the
-shell differs (the PDF also prints each link's address after its label).
+shell differs (the PDF makes each link's label clickable, and the .docx shows the short address after the label).
 
 - One run builds both —
   `sh ${CLAUDE_SKILL_DIR}/scripts/jh build_resume.py resumes/<file>.md --docx --pdf --template <name>`,
