@@ -14,7 +14,8 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
            an installed Edge, Chrome or Chromium), then a `PDF: N page(s)`
-           line. The PDF is never shrunk; over the length rule, cut content.
+           line. Font sizes never change; a small spill tightens spacing,
+           otherwise over the length rule, cut content.
            With no renderer the .html is written instead and a "PDF skipped"
            line says how to get the PDF
   --json   JSON Resume v1 (portable resume data); a section it cannot place
@@ -758,7 +759,9 @@ def html_str(resume: dict, template_name: str, photo=None) -> str:
         "photo_html": _photo_html(photo, resume["name"]) if photo else "",
         "fonts": _fonts_css(),
     }
-    return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
+    html = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), ""), template)
+    autofit = (TEMPLATE_DIR / "autofit.js").read_text(encoding="utf-8")
+    return html.replace("</body>", f"<script>{autofit}</script>\n</body>", 1)
 
 
 def _count_pages(pdf: Path) -> int:

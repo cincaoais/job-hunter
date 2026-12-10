@@ -239,7 +239,7 @@ def test_html_each_template(resume, template):
     assert "{{" not in out and "}}" not in out
     assert "<img" not in out
     assert "Cloud &amp; data" in out
-    assert not re.search(r"<link[^>]+stylesheet|<script\b|@import|fonts\.googleapis", out)
+    assert not re.search(r"<link[^>]+stylesheet|<script[^>]+src=|@import|fonts\.googleapis", out)
     assert out.index("<h1>Arif Rahman</h1>") < out.index("arif.rahman@example.com")
 
 
