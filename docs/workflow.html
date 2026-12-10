@@ -234,7 +234,7 @@ mesh(new THREE.CylinderGeometry(3.3, 3.5, .35, 64), mat(C.base), 0, .17, 0, hub)
 const hubEdge = mesh(new THREE.TorusGeometry(3.32, .04, 8, 128), mat(C.hub, 1.2), 0, .36, 0, hub); hubEdge.rotation.x = Math.PI / 2;
 const hubLbl = label('Workspace  ~/job-hunt<small>your files — the only memory</small>', 'station dim', hub, 0, 3.1, 0, C.hub);
 const TILES = ['profile.md', 'pipeline.md', 'contacts.md', 'answers.md', 'seen-jobs.json', 'market.md',
-  'postings/', 'resumes/', 'letters/', 'dossiers/', 'interviews/', 'market/', 'reviews/'];
+  'postings/', 'resumes/', 'letters/', 'applications/', 'dossiers/', 'interviews/', 'market/', 'reviews/'];
 const tiles = {};
 TILES.forEach((name, i) => {
   const a = Math.PI / 2 + i / TILES.length * Math.PI * 2;
@@ -472,7 +472,7 @@ let stageLit = 0;
 
 // --- You apply (a waypoint between Writer and Coach) ---
 {
-  const s = station('apply', ringPos(325), 0xffffff, 'You submit', 'the skill drafts — you press send');
+  const s = station('apply', ringPos(325), 0xffffff, 'You submit', '/job-hunter:apply — you press send');
   s.edge.scale.setScalar(.55); s.group.children[0].scale.set(.55, 1, .55);
   s.group.children.find(c => c.isCSS2DObject).position.y = 2.6;
   const plane = new THREE.Group(); s.group.add(plane);
@@ -482,7 +482,7 @@ let stageLit = 0;
   mesh(wing, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: .8, side: THREE.DoubleSide }), 0, 0, 0, plane);
   s.update = (t, time) => { const a = (time * .8) % (Math.PI * 2); plane.position.set(Math.cos(a) * .8, 1.3 + Math.sin(time * 2) * .1, Math.sin(a) * .8); plane.rotation.y = -a; };
   s.tokenAt = () => L(s, 0, 1.6, 0);
-  s.writes = ['pipeline.md'];
+  s.writes = ['applications/', 'pipeline.md'];
 }
 
 // --- Coach: interview table, modes ---
@@ -607,15 +607,15 @@ function spawnPacket(fromV, tileName) {
 
 // ---------- steps ----------
 const STEPS = [
-  { key: 'overview', role: 'Overview', color: C.ring, title: 'One loop, nine roles, six commands',
+  { key: 'overview', role: 'Overview', color: C.ring, title: 'One loop, nine roles, seven commands',
     cmd: 'claude plugin install job-hunter', cam: [[7, 27, 33], [6.5, 0, 0]], ring: 1, stage: 0, dur: 9,
     text: 'job-hunter is a Claude Code plugin. Claude plays nine roles around a weekly loop: find openings, check fit, find a referral, write the resume, prepare for interviews, review the week. Everything it learns lives as plain markdown files in one folder you own.',
     flow: ['Workspace in the middle: your files', 'The ring: the weekly loop (Scout → Operations)', 'The spur on the right: offer → accepted'],
     files: [], scripts: [] },
   { key: 'hub', role: 'Setup', color: C.hub, title: 'The launcher finds Python, then the workspace is created',
     cmd: 'sh jh workspace.py init', cam: [[0, 8, 11], [0, 1.2, 0]], ring: 0, stage: 0, dur: 10,
-    text: 'Every script runs through jh. It tries python3, python, then py -3, and skips any that fails a version check (3.10+). Last it falls back to uv. Then workspace.py init copies the templates into ~/job-hunt (or $JOB_HUNT_DIR): the profile, pipeline, contacts, answers and market files, and seven folders, one of them market/. It never overwrites an existing file.',
-    flow: ['jh probes: python3 → python → py -3 → uv run', 'workspace.py where: resolve the folder', 'workspace.py init: profile, pipeline, contacts, answers, seen-jobs, market.md + 7 folders', 'Every session starts by reading profile.md'],
+    text: 'Every script runs through jh. It tries python3, python, then py -3, and skips any that fails a version check (3.10+). Last it falls back to uv. Then workspace.py init copies the templates into ~/job-hunt (or $JOB_HUNT_DIR): the profile, pipeline, contacts, answers and market files, and eight folders, among them market/ and applications/. It never overwrites an existing file.',
+    flow: ['jh probes: python3 → python → py -3 → uv run', 'workspace.py where: resolve the folder', 'workspace.py init: profile, pipeline, contacts, answers, seen-jobs, market.md + 8 folders', 'Every session starts by reading profile.md'],
     files: TILES, scripts: ['jh', 'workspace.py'],
     note: 'The probe animation shows this Windows PC: the three Python names fail and uv is used. On another machine the first working Python wins.' },
   { key: 'strategist', role: '1 · Strategist', color: C.strategist, title: 'Decide what you are aiming at, and what to grow into',
@@ -647,11 +647,11 @@ const STEPS = [
     flow: ['base: market.md demand table + profile → resumes/base-<role>-vN.md', 'tailored: one posting → resumes/<company>-<role>-vN.md', 'Draft inline → reviewer pass → you approve', 'Claims audit → anti-slop scan → 6-second lint', 'build_resume.py --docx [--pdf]; ats_check.py on the built file', 'Record: tailored → tracker.py set --resume; base → profile §7 Base resume'],
     files: ['resumes/', 'letters/', 'market.md', 'profile.md', 'pipeline.md'], scripts: ['build_resume.py', 'ats_check.py', 'tracker.py set'],
     note: 'Cover letters go to letters/. One gate runs first: no letter is drafted without one story you supplied and one fact about the company.' },
-  { key: 'apply', role: 'You submit', color: 0xffffff, title: 'You press send — the skill never does',
-    cmd: 'tracker.py set --stage applied', ring: (325 - 120) / 360, stage: 2, dur: 7,
-    text: 'job-hunter drafts and you submit. It does not log in to boards, fill in forms or submit for you. Once you have applied, the pipeline row moves to "applied" and gets a follow-up date.',
-    flow: ['You paste / upload and press submit', 'Pipeline row → applied, with a due date'],
-    files: ['pipeline.md'], scripts: ['tracker.py set'] },
+  { key: 'apply', role: 'You submit', color: 0xffffff, title: 'A paste-ready packet; you press send',
+    cmd: '/job-hunter:apply <company> [--role R]', ring: (325 - 120) / 360, stage: 2, dur: 10,
+    text: 'apply.py start builds a packet in applications/<slug>/packet.md from profile.md and answers.md. Every answer cites where it came from, and a missing one is asked once and saved to answers.md. You paste the packet, in form order, and press submit yourself. job-hunter does not log in to boards, fill in forms or submit for you. When you confirm it went in, the pipeline row moves to "applied" with a follow-up date.',
+    flow: ['apply.py start: packet from profile.md + answers.md', 'apply.py check: every answer cites its source', 'You paste it and press submit', 'You confirm → event sent → pipeline row → applied, with a follow-up date'],
+    files: ['applications/', 'answers.md', 'profile.md', 'pipeline.md'], scripts: ['apply.py', 'apply_platforms.py'] },
   { key: 'coach', role: '6 · Coach', color: C.coach, title: 'Prepare, rehearse, debrief',
     cmd: '/job-hunter:interview [mock | debrief | company <name>]', ring: 4 / 6, stage: 5, dur: 11,
     text: 'With a screen or interview booked: a prep pack for that round, or a live mock that asks one question at a time and scores against an anchored rubric. After the round comes a debrief: questions, what landed, promises made. "company" builds a one-page dossier with citations. Interview files are written only through interview.py.',

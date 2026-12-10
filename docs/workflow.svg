@@ -19,13 +19,13 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#e2e8f
 <rect width="1000" height="672" rx="16" fill="url(#bg)"/>
 <rect x=".5" y=".5" width="999" height="671" rx="16" fill="none" stroke="#1e293b"/>
 <text x="28" y="44" style="font-size:22px;font-weight:800">job-hunter<tspan class="muted" style="font-weight:500"> · how it works</tspan></text>
-<text x="28" y="66" class="muted" style="font-size:12.5px">One loop, nine roles, six commands. Everything is saved as markdown in your workspace.</text>
+<text x="28" y="66" class="muted" style="font-size:12.5px">One loop, nine roles, seven commands. Everything is saved as markdown in your workspace.</text>
 <text x="972" y="44" text-anchor="end" class="dim" style="font-size:11px">3D walkthrough: <tspan class="mono">docs/workflow.html</tspan></text>
 <circle cx="360" cy="345" r="195" fill="none" stroke="#1e293b" stroke-width="10"/>
 <path d="M333.8 538.2 A195 195 0 1 1 386.2 151.8 A195 195 0 1 1 333.8 538.2" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-opacity=".9" class="flow"/>
 <path d="M333.8 538.2 A195 195 0 1 1 386.2 151.8 A195 195 0 1 1 333.8 538.2" fill="none" stroke="#38bdf8" stroke-width="5" stroke-opacity=".35" stroke-linecap="round" stroke-dasharray="1225.2 1225.2" filter="url(#soft)"><animate attributeName="stroke-dashoffset" values="1225.2;0" dur="14s" repeatCount="indefinite"/></path>
 <text x="360" y="246" text-anchor="middle" class="dim" style="font-size:10px;letter-spacing:.12em">WEEKLY LOOP</text>
-<rect x="255" y="258" width="210" height="197" rx="12" fill="#0d1426" stroke="#facc15" stroke-opacity=".55"/>
+<rect x="255" y="258" width="210" height="218" rx="12" fill="#0d1426" stroke="#facc15" stroke-opacity=".55"/>
 <text x="267" y="281" class="mono" style="font-size:13px;font-weight:700;fill:#facc15">~/job-hunt</text>
 <text x="453" y="281" text-anchor="end" class="dim" style="font-size:10px">your workspace</text>
 <rect x="264" y="296" width="94" height="17" rx="4" fill="#111a2e" stroke="#334155"/>
@@ -54,7 +54,9 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#e2e8f
 <text x="270" y="413" class="mono" style="font-size:9.5px;fill:#cbd5e1">market.md</text>
 <rect x="364" y="422" width="92" height="17" rx="4" fill="#111a2e" stroke="#334155"/>
 <text x="370" y="434" class="mono" style="font-size:9.5px;fill:#cbd5e1">market/</text>
-<text x="267" y="434" class="mono dim" style="font-size:9px">jh → python | uv</text>
+<rect x="264" y="422" width="94" height="17" rx="4" fill="#111a2e" stroke="#334155"/>
+<text x="270" y="434" class="mono" style="font-size:9.5px;fill:#cbd5e1">applications/</text>
+<text x="267" y="455" class="mono dim" style="font-size:9px">jh → python | uv</text>
 <circle r="4" fill="#38bdf8" filter="url(#soft)" opacity="0"><animateMotion dur="14s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.0321;0.0964;1" keyPoints="0;0;1;1" path="M316.6 535.1 L311 388.5"/><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.0321;0.0371;0.0964;0.1014;1" values="0;0;1;1;0;0"/></circle>
 <rect x="264" y="380" width="94" height="17" rx="4" fill="#38bdf8" fill-opacity="0" stroke="#38bdf8" stroke-opacity="0"><animate attributeName="stroke-opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.0964;0.1064;0.1864;1" values="0;0;1;0;0"/><animate attributeName="fill-opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.0964;0.1064;0.1864;1" values="0;0;.28;0;0"/></rect>
 <circle r="4" fill="#facc15" filter="url(#soft)" opacity="0"><animateMotion dur="14s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.175;0.2393;1" keyPoints="0;0;1;1" path="M184.3 429.6 L410 304.5"/><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.175;0.18;0.2393;0.2443;1" values="0;0;1;1;0;0"/></circle>
@@ -115,6 +117,7 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#e2e8f
 <text x="481.6" y="196.5" text-anchor="middle" style="font-size:11px;font-weight:800;fill:#f1f5f9;letter-spacing:.06em">YOU</text>
 <text x="520.6" y="190.5" text-anchor="start" class="name">You submit</text>
 <text x="520.6" y="205.5" text-anchor="start" class="sub mono">the skill never does</text>
+<text x="520.6" y="219.5" text-anchor="start" class="sub mono">/job-hunter:apply</text>
 <circle cx="555" cy="345" r="27" fill="none" stroke="#fb923c" stroke-width="9" opacity="0" filter="url(#glow)"><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.7286;0.7436;0.8286;1" values="0;0;.75;0;0"/></circle>
 <circle cx="555" cy="345" r="27" fill="#0d1426" stroke="#fb923c" stroke-width="2.5"/>
 <text x="555" y="350.5" text-anchor="middle" style="font-size:16px;font-weight:800;fill:#fb923c">6</text>
@@ -144,21 +147,23 @@ text{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#e2e8f
 <text x="890" y="308" text-anchor="middle" class="sub mono">30-60-90 plan</text>
 <g opacity="0"><rect x="-9" y="-7" width="18" height="14" rx="2.5" fill="#f1f5f9" filter="url(#soft)"/><path d="M-5 -2 H5 M-5 2 H2" stroke="#e879f9" stroke-width="1.4"/><animateMotion dur="14s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.7643;0.9143;1" keyPoints="0;0;1;1" path="M555 345 L890 345"/><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0;0.7643;0.7743;0.9143;0.9443;1" values="0;0;1;1;0;0"/></g>
 <g filter="url(#soft)"><rect x="-10" y="-8" width="20" height="16" rx="3" fill="#38bdf8"><animate attributeName="fill" dur="14s" repeatCount="indefinite" keyTimes="0;0.4571;0.4671;1" values="#38bdf8;#38bdf8;#f1f5f9;#f1f5f9"/></rect><path d="M-6 -3 H6 M-6 1 H6 M-6 5 H2" stroke="#0d1426" stroke-width="1.5"/><animateMotion dur="14s" repeatCount="indefinite" path="M333.8 538.2 A195 195 0 1 1 386.2 151.8 A195 195 0 1 1 333.8 538.2"/></g>
-<rect x="664" y="92" width="312" height="186" rx="12" fill="#0b1222" stroke="#1e293b"/>
-<text x="680" y="116" class="dim" style="font-size:10.5px;font-weight:700;letter-spacing:.12em">SIX COMMANDS</text>
-<text x="680" y="138" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:today</text>
-<text x="832" y="138" class="muted" style="font-size:11px">due, growth plan, weekly</text>
-<text x="680" y="157" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:search</text>
-<text x="832" y="157" class="muted" style="font-size:11px">fresh openings, ranked</text>
-<text x="680" y="176" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:match</text>
-<text x="832" y="176" class="muted" style="font-size:11px">apply / stretch / skip</text>
-<text x="680" y="195" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:resume</text>
-<text x="832" y="195" class="muted" style="font-size:11px">base, tailor, revamp, cover</text>
-<text x="680" y="214" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:interview</text>
-<text x="832" y="214" class="muted" style="font-size:11px">prep, mock, debrief</text>
-<text x="680" y="233" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:offer</text>
-<text x="832" y="233" class="muted" style="font-size:11px">true annual comp</text>
-<text x="680" y="264" class="muted" style="font-size:10.5px">Strategist, Networker, Onboarder: ask in plain English.</text>
+<rect x="664" y="74" width="312" height="205" rx="12" fill="#0b1222" stroke="#1e293b"/>
+<text x="680" y="98" class="dim" style="font-size:10.5px;font-weight:700;letter-spacing:.12em">SEVEN COMMANDS</text>
+<text x="680" y="120" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:today</text>
+<text x="832" y="120" class="muted" style="font-size:11px">due, growth plan, weekly</text>
+<text x="680" y="139" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:search</text>
+<text x="832" y="139" class="muted" style="font-size:11px">fresh openings, ranked</text>
+<text x="680" y="158" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:match</text>
+<text x="832" y="158" class="muted" style="font-size:11px">apply / stretch / skip</text>
+<text x="680" y="177" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:resume</text>
+<text x="832" y="177" class="muted" style="font-size:11px">base, tailor, revamp, cover</text>
+<text x="680" y="196" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:apply</text>
+<text x="832" y="196" class="muted" style="font-size:11px">paste-ready packet</text>
+<text x="680" y="215" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:interview</text>
+<text x="832" y="215" class="muted" style="font-size:11px">prep, mock, debrief</text>
+<text x="680" y="234" class="mono" style="font-size:11px;fill:#38bdf8">/job-hunter:offer</text>
+<text x="832" y="234" class="muted" style="font-size:11px">true annual comp</text>
+<text x="680" y="265" class="muted" style="font-size:10.5px">Strategist, Networker, Onboarder: ask in plain English.</text>
 <rect x="664" y="444" width="312" height="96" rx="12" fill="#0b1222" stroke="#1e293b"/>
 <text x="680" y="468" class="dim" style="font-size:10.5px;font-weight:700;letter-spacing:.12em">GUARDRAILS</text>
 <circle cx="684" cy="485" r="3" fill="#22c55e"/>
