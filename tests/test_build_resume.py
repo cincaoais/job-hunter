@@ -146,12 +146,12 @@ def test_docx_is_a_well_formed_package_without_tables_or_drawings(resume):
     assert ET.fromstring(parts["docProps/core.xml"]).findtext("{http://purl.org/dc/elements/1.1/}title") == "Arif Rahman"
 
 
-A4_MM, MARGIN_MM = (210, 297), 20
+A4_MM, MARGIN_MM = (210, 297), 17.78
 TWIPS_PER_MM = 1440 / 25.4
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
-def test_docx_page_is_a_4_with_20mm_margins_and_dates_at_the_text_edge(resume):
+def test_docx_page_is_a_4_with_narrow_margins_and_dates_at_the_text_edge(resume):
     parts = _parts(br.docx_bytes(resume))
     doc, styles = ET.fromstring(parts["word/document.xml"]), ET.fromstring(parts["word/styles.xml"])
     page, margin = doc.find(f".//{W}pgSz"), doc.find(f".//{W}pgMar")

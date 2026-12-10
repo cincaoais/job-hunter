@@ -370,9 +370,9 @@ _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _DOC_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1134
+PAGE_W, PAGE_H, MARGIN = 11906, 16838, 1008
 TEXT_W = PAGE_W - 2 * MARGIN
-_ACCENT_HEX = "1F3864"
+_ACCENT_HEX = "334155"
 _XML_BAD_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
@@ -423,6 +423,10 @@ def _p(runs: str, style: str | None = None, bullet: bool = False, right_tab: boo
 
 
 def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
+    def date_run(text: str) -> str:
+        return (f'<w:r>{_rpr(19, color="555555", off_bold=True)}'
+                f'<w:t xml:space="preserve">{_x(text)}</w:t></w:r>')
+
     out = []
     if e["labeled"]:
         out.append(_p(_run(f"{_plain(e['heading'])}: ", bold=True) + _runs(" ".join(e["lines"]), links), bullet=True))
@@ -432,11 +436,11 @@ def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
             if e["org_loc"]:
                 runs += _run(f" — {_plain(e['org_loc'])}", bold=False)
             if e["dates"]:
-                runs += _TAB_RUN + _run(e["dates"], bold=False)
+                runs += _TAB_RUN + date_run(e["dates"])
             out.append(_p(runs, style="Heading2"))
         for line in e["lines"]:
             text, date = _split_trailing_date(line)
-            out.append(_p(_runs(text, links) + (_TAB_RUN + _run(date) if date else ""), right_tab=bool(date)))
+            out.append(_p(_runs(text, links) + (_TAB_RUN + date_run(date) if date else ""), right_tab=bool(date)))
         for g in e["groups"]:
             label = _run(f"{g['label']}: ", bold=True) if g["label"] else ""
             out.append(_p(label + _run(", ".join(g["items"]))))
@@ -470,8 +474,11 @@ def _docx_document(resume: dict, links: dict[str, str]) -> str:
             f'{"".join(body)}{sect}</w:body></w:document>')
 
 
-def _rpr(size_half_pts: int, bold: bool = False, color: str | None = None) -> str:
-    return ("<w:rPr>" + ("<w:b/><w:bCs/>" if bold else "") + (f'<w:color w:val="{color}"/>' if color else "")
+def _rpr(size_half_pts: int, bold: bool = False, color: str | None = None,
+         caps: bool = False, spacing: int | None = None, off_bold: bool = False) -> str:
+    return ("<w:rPr>" + ("<w:b/><w:bCs/>" if bold else '<w:b w:val="0"/><w:bCs w:val="0"/>' if off_bold else "")
+            + ("<w:caps/>" if caps else "") + (f'<w:color w:val="{color}"/>' if color else "")
+            + (f'<w:spacing w:val="{spacing}"/>' if spacing else "")
             + f'<w:sz w:val="{size_half_pts}"/><w:szCs w:val="{size_half_pts}"/></w:rPr>')
 
 
@@ -484,20 +491,21 @@ def _style(style_id: str, name: str, ppr: str, rpr: str, default: bool = False, 
 def _docx_styles() -> str:
     font = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>'
     return (f'{_XML_DECL}<w:styles xmlns:w="{_W_NS}"><w:docDefaults>'
-            f'<w:rPrDefault><w:rPr>{font}<w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault>'
-            '<w:pPrDefault><w:pPr><w:spacing w:after="40" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
+            f'<w:rPrDefault><w:rPr>{font}<w:color w:val="1A1A1A"/><w:sz w:val="21"/><w:szCs w:val="21"/>'
+            '<w:lang w:val="en-US"/></w:rPr></w:rPrDefault>'
+            '<w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
             "</w:docDefaults>"
-            + _style("Normal", "Normal", '<w:spacing w:after="40"/>', _rpr(21), default=True)
+            + _style("Normal", "Normal", '<w:spacing w:after="60"/>', _rpr(21, color="1A1A1A"), default=True)
             + _style("Title", "Title", '<w:spacing w:after="20"/>', _rpr(40, bold=True), ui=10)
-            + _style("Subtitle", "Subtitle", '<w:spacing w:after="20"/>', _rpr(24, color=_ACCENT_HEX), ui=11)
+            + _style("Subtitle", "Subtitle", '<w:spacing w:after="40"/>', _rpr(22, color="555555"), ui=11)
             + _style("Heading1", "heading 1",
-                     f'<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="{_ACCENT_HEX}"/>'
-                     '</w:pBdr><w:spacing w:before="220" w:after="80"/><w:outlineLvl w:val="0"/>',
-                     _rpr(26, bold=True, color=_ACCENT_HEX), ui=9)
+                     f'<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="2" w:color="{_ACCENT_HEX}"/>'
+                     '</w:pBdr><w:spacing w:before="220" w:after="120"/><w:outlineLvl w:val="0"/>',
+                     _rpr(22, bold=True, caps=True, spacing=15), ui=9)
             + _style("Heading2", "heading 2",
                      f'<w:keepNext/><w:tabs><w:tab w:val="right" w:pos="{TEXT_W}"/></w:tabs>'
-                     '<w:spacing w:before="140" w:after="20"/><w:outlineLvl w:val="1"/>',
-                     _rpr(22, bold=True), ui=9)
+                     '<w:spacing w:before="120" w:after="60"/><w:outlineLvl w:val="1"/>',
+                     _rpr(21, bold=True), ui=9)
             + "</w:styles>")
 
 
@@ -506,7 +514,7 @@ def _docx_numbering() -> str:
     return (f'{_XML_DECL}<w:numbering xmlns:w="{_W_NS}"><w:abstractNum w:abstractNumId="0">'
             '<w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/>'
             '<w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0B7;"/><w:lvlJc w:val="left"/>'
-            '<w:pPr><w:ind w:left="357" w:hanging="357"/></w:pPr>'
+            '<w:pPr><w:ind w:left="320" w:hanging="220"/></w:pPr>'
             '<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:hint="default"/></w:rPr></w:lvl>'
             '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>')
 
