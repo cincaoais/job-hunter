@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -743,6 +744,104 @@ def test_pdf_text_layer_shows_link_labels_and_short_bare_urls(printed_by_templat
     assert "github.com/weijie-lim-example/parcel-tracker" not in text
     assert "github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" not in text
     assert "github.com/weijie-lim-example/asm_snake" in text
+
+
+@browser
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_pdf_link_annotations_carry_the_project_urls(printed_by_template, template):
+    pymupdf = pytest.importorskip("pymupdf")
+    doc = pymupdf.open(printed_by_template[template].pdf)
+    uris = {link.get("uri") for page in doc for link in page.get_links()}
+    doc.close()
+    assert "https://github.com/weijie-lim-example/parcel-tracker" in uris
+    assert "https://github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" in uris
+
+
+CONTACT_MDS = [
+    ("resume-sample", SAMPLE.read_text(encoding="utf-8")),
+    ("resume-sample-b", SAMPLE_B.read_text(encoding="utf-8")),
+    ("junior-persona", JUNIOR_MD),
+    ("long-linkedin", "# Lim Wei Jie\nSenior Software Engineer · Kuala Lumpur · +60 12-345 6789 · a@b.co · "
+                      "https://linkedin.com/in/lim-wei-jie-software-engineer\n## Summary\nHi.\n"),
+]
+
+CONTACT_BOUNDS_JS = """() => {
+  const rows = [...document.querySelectorAll("ul.contact")];
+  const out = [];
+  for (const ul of rows) {
+    const box = ul.closest(".sidebar") || ul;
+    const right = box.getBoundingClientRect().right;
+    for (const li of ul.children) {
+      if (!li.querySelector("a")) continue;
+      out.push({
+        text: li.innerText,
+        boxRight: Math.round(right),
+        aRight: Math.round(li.querySelector("a").getBoundingClientRect().right),
+        liScrollW: li.scrollWidth,
+        liClientW: li.clientWidth,
+      });
+    }
+  }
+  return out;
+}"""
+
+ID_WIDTH_JS = """() => Math.round(document.querySelector("header .id").getBoundingClientRect().width)"""
+
+
+@pytest.fixture(scope="module")
+def chromium_page():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    pw = sync_api.sync_playwright().start()
+    try:
+        browser = pw.chromium.launch()
+    except Exception as e:
+        pw.stop()
+        message = f"no Chromium backend can launch here: {e}"
+        if os.environ.get("JH_REQUIRE_BROWSER"):
+            pytest.fail(message)
+        pytest.skip(message)
+    page = browser.new_page(viewport={"width": 688, "height": 1000})
+    yield page
+    browser.close()
+    pw.stop()
+
+
+@browser
+@pytest.mark.parametrize("template", TEMPLATES)
+@pytest.mark.parametrize("name, md", CONTACT_MDS, ids=[case[0] for case in CONTACT_MDS])
+def test_contact_links_stay_inside_their_container(chromium_page, name, md, template):
+    chromium_page.set_content(br.html_str(br.parse_resume(md), template), wait_until="load")
+    chromium_page.emulate_media(media="print")
+    over = [row for row in chromium_page.evaluate(CONTACT_BOUNDS_JS)
+            if row["aRight"] > row["boxRight"] or row["liScrollW"] > row["liClientW"]]
+    assert not over, f"{name} [{template}]: {over}"
+
+
+def _main_html(md, template, photo=None):
+    try:
+        src = subprocess.check_output(
+            ["git", "-C", str(ROOT), "show", "main:skills/job-hunting/scripts/build_resume.py"],
+            text=True, encoding="utf-8", stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("no main branch here to compare the executive header against")
+    ns = {"__file__": str(SCRIPTS / "build_resume.py"), "__name__": "main_build_resume"}
+    exec(compile(src, "main_build_resume.py", "exec"), ns)
+    return ns["html_str"](ns["parse_resume"](md), template, photo)
+
+
+@browser
+def test_executive_header_keeps_the_contact_column_from_squeezing_the_id(chromium_page, tmp_path):
+    photo = tmp_path / "photo.png"
+    photo.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    for photo_path in (None, photo):
+        chromium_page.set_content(br.html_str(br.parse_resume(JUNIOR_MD), "executive", photo_path),
+                                  wait_until="load")
+        chromium_page.emulate_media(media="print")
+        width = chromium_page.evaluate(ID_WIDTH_JS)
+        chromium_page.set_content(_main_html(JUNIOR_MD, "executive", photo_path), wait_until="load")
+        chromium_page.emulate_media(media="print")
+        assert width == chromium_page.evaluate(ID_WIDTH_JS)
 
 
 def _reading(printed):

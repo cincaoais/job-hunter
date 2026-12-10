@@ -5,6 +5,8 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "job-hunting" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -35,8 +37,11 @@ def _docx_lines(md):
     return lines
 
 
-def _html(md):
-    return br.html_str(br.parse_resume(md), "chicago")
+TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
+
+
+def _html(md, template="chicago"):
+    return br.html_str(br.parse_resume(md), template)
 
 
 def _visible(html):
@@ -82,16 +87,21 @@ def test_docx_bare_urls_show_the_short_address():
     assert "https://" not in text
 
 
-def test_contact_html_puts_plain_items_first_and_short_links_on_a_second_line():
-    html = _html(CONTACT)
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_contact_html_puts_plain_items_first_and_short_links_on_a_second_line(template):
+    html = _html(CONTACT, template)
     rows = re.findall(r'<ul class="contact">(.*?)</ul>', html)
-    assert len(rows) == 2
-    plain, links = rows
+    assert len(rows) == 1
+    items = re.split(r"(?=<li\b)", rows[0])[1:]
+    assert len(items) == 6
+    assert ["contact-break" in item for item in items] == [False] * 3 + [True] + [False] * 2
+    assert re.fullmatch(r'<li\b[^>]*></li>', items[3])
+    plain, links = "".join(items[:3]), "".join(items[4:])
     assert "Kuala Lumpur" in plain and "+60 12-345 6789" in plain and "a@b.co" in plain
     assert "linkedin.com" not in plain and "github.com" not in plain
     assert "linkedin.com/in/ab" in links and "github.com/ab" in links
     assert "https://" not in re.sub(r'href="[^"]*"', "", links)
-    assert all('class="nb' in tag for tag in re.findall(r"<li[^>]*>", plain + links))
+    assert all('class="nb' in item for item in items[:3] + items[4:])
 
 
 def test_contact_docx_puts_plain_items_first_and_short_links_on_a_second_line():

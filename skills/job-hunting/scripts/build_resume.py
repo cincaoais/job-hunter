@@ -405,7 +405,7 @@ def _runs(text: str, links: dict[str, str]) -> str:
             if t.strip() in (u, _short_url(u)):
                 out.append(_link_run(_run(_short_url(u)), u, links))
             else:
-                out.append(_link_run(_run(t), u, links) + _run(f" ({_short_url(u)})"))
+                out.append(_link_run(_run(t), u, links) + _run(f" ({_short_url(u)})", bold=False))
         else:
             out.append(_run(t))
     return "".join(out)
@@ -691,8 +691,11 @@ def _contact_html(items: list[str]) -> str:
             plain.append(f'<li class="nb contact-phone">{_esc(item)}</li>')
         else:
             plain.append(f'<li class="nb contact-location">{_esc(item)}</li>')
-    rows = [f'<ul class="contact">{"".join(group)}</ul>' for group in (plain, urls) if group]
-    return "".join(rows)
+    if not plain and not urls:
+        return ""
+    items = plain + ([f'<li class="contact-break" aria-hidden="true" style="flex-basis:100%;width:100%;'
+                      'height:0;margin:0;padding:0;border:0"></li>'] if plain and urls else []) + urls
+    return f'<ul class="contact">{"".join(items)}</ul>'
 
 
 _PHOTO_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
