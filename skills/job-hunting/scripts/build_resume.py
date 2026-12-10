@@ -53,6 +53,7 @@ from _common import optional_import, resolve_input, slugify, use_utf8_output  # 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
 TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
 SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
+_NO_BROWSER = "browser (no Chrome, Edge or Chromium found)"
 
 
 def pdf_skipped() -> str:
@@ -766,18 +767,27 @@ def _browser_name(browser: Path) -> str:
 
 
 def _print_with_browser(browser: Path, page_url: str, out: Path, fit: dict) -> None:
-    with tempfile.TemporaryDirectory(prefix="jh-pdf-") as profile:
-        try:
-            proc = subprocess.run(
-                [str(browser), "--headless=new", "--disable-gpu", "--no-first-run",
-                 "--no-default-browser-check", "--no-pdf-header-footer",
-                 f"--user-data-dir={profile}", f"--print-to-pdf={out}", page_url],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("timed out after 60s") from exc
-    if not out.is_file() or out.stat().st_size == 0:
-        lines = [line for line in (proc.stderr or proc.stdout or "").splitlines() if line.strip()]
-        raise RuntimeError(lines[-1][:100] if lines else f"exit {proc.returncode}, no PDF written")
+    stale = out.read_bytes() if out.is_file() else None
+    out.unlink(missing_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="jh-pdf-") as profile:
+            try:
+                proc = subprocess.run(
+                    [str(browser), "--headless=new", "--disable-gpu", "--no-first-run",
+                     "--no-default-browser-check", "--no-pdf-header-footer",
+                     f"--user-data-dir={profile}", f"--print-to-pdf={out.resolve()}", page_url],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("timed out after 60s") from exc
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            lines = [line for line in (proc.stderr or proc.stdout or "").splitlines() if line.strip()]
+            errors = [line for line in lines if "error" in line.lower()]
+            reason = errors[-1] if errors else (lines[-1] if lines else f"exit {proc.returncode}")
+            raise RuntimeError(re.sub(r"^\[[^\]]*\]\s*", "", reason).strip()[:200])
+    except Exception:
+        if stale is not None:
+            out.write_bytes(stale)
+        raise
     fit["pages"] = _count_pages(out)
 
 
@@ -822,7 +832,7 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
             except Exception as exc:  # noqa: BLE001
                 failures.append(f"{backend} ({_failure_reason(exc)})")
         else:
-            failures.append("browser (no Chrome, Edge or Chromium found)")
+            failures.append(_NO_BROWSER)
         return None
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -1090,9 +1100,20 @@ def main(argv=None) -> int:
             else:
                 if not a.html:
                     write(".html", html_text)
-                print(pdf_skipped())
-                if failures:
-                    print(f"note: installed but failed: {', '.join(failures)}", file=sys.stderr)
+                reason = next((m.group(1) for f in failures if (m := re.fullmatch(r"playwright \((.*)\)", f))), None)
+                browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+                where = (f"PLAYWRIGHT_BROWSERS_PATH={browsers}" if browsers
+                         else "its default cache (PLAYWRIGHT_BROWSERS_PATH is unset)")
+                print(pdf_skipped() if reason is None else
+                      f"PDF skipped: playwright is installed but Chromium would not launch ({reason}); "
+                      f"it looked in {where}; run: playwright install chromium; "
+                      "or install Chrome or Edge, or open the .html and print to PDF")
+                if _NO_BROWSER in failures:
+                    print("note: no Chrome, Edge or Chromium found "
+                          "(JH_BROWSER is unset or points to a missing file)", file=sys.stderr)
+                tried = [f for f in failures if f != _NO_BROWSER]
+                if tried:
+                    print(f"note: installed but failed: {', '.join(tried)}", file=sys.stderr)
         if a.json:
             notes: list[str] = []
             write(".json", json.dumps(json_resume(resume, notes), indent=2, ensure_ascii=False) + "\n")

@@ -475,7 +475,30 @@ def test_cli_pdf_says_how_to_fix_when_no_backend_works(md_copy, monkeypatch, cap
     captured = capsys.readouterr()
     assert "PDF skipped" in captured.out and "install Chrome or Edge" in captured.out
     assert "playwright (RuntimeError: Executable doesn't exist)" in captured.err
-    assert "browser (no Chrome, Edge or Chromium found)" in captured.err
+    assert "note: no Chrome, Edge or Chromium found" in captured.err
+    assert "installed but failed: browser" not in captured.err
+
+
+@pytest.mark.parametrize("browsers_path, expected", [
+    ("/opt/pw-browsers", "it looked in PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers;"),
+    (None, "it looked in its default cache (PLAYWRIGHT_BROWSERS_PATH is unset);"),
+])
+def test_cli_pdf_says_how_to_fix_a_playwright_without_chromium(
+        md_copy, monkeypatch, capsys, browsers_path, expected):
+    if browsers_path is None:
+        monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    else:
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", browsers_path)
+    monkeypatch.setenv("JH_BROWSER", str(md_copy.parent / "missing-browser"))
+    mods = _fake_modules([], playwright_ok=False)
+    monkeypatch.setattr(br, "optional_import", lambda name: mods["playwright.sync_api"]
+                        if name == "playwright.sync_api" else None)
+    assert br.main([str(md_copy), "--pdf"]) == 0
+    captured = capsys.readouterr()
+    assert (f"Chromium would not launch (RuntimeError: Executable doesn't exist); {expected} "
+            "run: playwright install chromium") in captured.out
+    assert "playwright (RuntimeError: Executable doesn't exist)" in captured.err
+    assert "note: no Chrome, Edge or Chromium found" in captured.err
 
 
 class _FakePage:
@@ -518,14 +541,29 @@ def _fake_modules(log, playwright_ok):
     return {"playwright.sync_api": type("M", (), {"sync_playwright": staticmethod(lambda: _PW())})}
 
 
-def test_cli_pdf_uses_playwright_and_closes_it(md_copy, monkeypatch, capsys):
+@pytest.mark.parametrize("playwright_ok, backend", [(True, "playwright"), (False, "chrome")])
+def test_cli_pdf_uses_the_first_backend_that_launches_and_closes_it(
+        md_copy, monkeypatch, capsys, playwright_ok, backend):
     log = []
-    mods = _fake_modules(log, True)
+    mods = _fake_modules(log, playwright_ok)
     monkeypatch.setattr(br, "optional_import", lambda name: mods.get(name))
+    if not playwright_ok:
+        monkeypatch.setattr(br, "_find_browser", lambda: pathlib.Path("chrome.exe"))
+
+        def fake_print(browser, page_url, out, fit):
+            out.write_bytes(b"%PDF-1.4\n<< /Type /Page >>\n")
+            fit["pages"] = 1
+
+        monkeypatch.setattr(br, "_print_with_browser", fake_print)
     assert br.main([str(md_copy), "--pdf", "--template", "creative-sidebar"]) == 0
     pdf = md_copy.with_suffix(".pdf")
-    assert pdf.read_bytes() == b"%PDF-1.7 fake A4" and str(pdf) in capsys.readouterr().out
-    assert log[0] == "playwright" and "closed" in log
+    assert str(pdf) in capsys.readouterr().out
+    if playwright_ok:
+        assert pdf.read_bytes() == b"%PDF-1.7 fake A4"
+        assert log[0] == backend and "closed" in log
+    else:
+        assert pdf.read_bytes().count(b"/Type /Page") == 1
+        assert log == []
     assert sorted(p.name for p in md_copy.parent.iterdir()) == ["moneta-backend-v1.md", "moneta-backend-v1.pdf"]
 
 
