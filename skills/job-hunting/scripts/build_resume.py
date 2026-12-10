@@ -427,21 +427,12 @@ def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
         return (f'<w:r>{_rpr(19, color="555555", off_bold=True)}'
                 f'<w:t xml:space="preserve">{_x(text)}</w:t></w:r>')
 
-    def bold_runs(text: str) -> str:
-        out = []
-        for kind, t, u in _segments(text):
-            if kind == "link":
-                out.append(_link_run(_run(_link_plain(t, u), bold=True), u, links))
-            else:
-                out.append(_run(t, bold=True, italic=kind == "italic"))
-        return "".join(out)
-
     out = []
     if e["labeled"]:
         out.append(_p(_run(f"{_plain(e['heading'])}: ", bold=True) + _runs(" ".join(e["lines"]), links), bullet=True))
     else:
         if e["heading"]:
-            runs = bold_runs(e["heading"])
+            runs = _runs(e["heading"], links)
             if e["org_loc"]:
                 runs += _run(f" — {_plain(e['org_loc'])}", bold=False)
             if e["dates"]:
