@@ -3,7 +3,6 @@ import io
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -145,7 +144,24 @@ CONTACT_BOUNDS_JS = """() => {
   return out;
 }"""
 
-ID_WIDTH_JS = """() => Math.round(document.querySelector("header .id").getBoundingClientRect().width)"""
+HEADER_LAYOUT_JS = """() => {
+  const header = document.querySelector("header");
+  const edges = [];
+  for (const li of header.querySelectorAll("ul.contact > li")) {
+    if (li.classList.contains("contact-break")) continue;
+    edges.push(li.getBoundingClientRect().right);
+  }
+  const lists = [...header.querySelectorAll("ul.contact")];
+  const photo = header.querySelector("img.photo");
+  return {
+    contactLists: lists.length,
+    headerWidth: header.getBoundingClientRect().width,
+    photoWidth: photo ? photo.getBoundingClientRect().width : 0,
+    idWidth: header.querySelector(".id").getBoundingClientRect().width,
+    contactWidth: lists.reduce((sum, ul) => sum + ul.getBoundingClientRect().width, 0),
+    edges: edges,
+  };
+}"""
 
 browser = pytest.mark.browser
 
@@ -179,18 +195,6 @@ def test_contact_links_stay_inside_their_container(chromium_page, name, md, temp
     assert not over, f"{name} [{template}]: {over}"
 
 
-def _main_html(md, template, photo=None):
-    try:
-        src = subprocess.check_output(
-            ["git", "-C", str(ROOT), "show", "main:skills/job-hunting/scripts/build_resume.py"],
-            text=True, encoding="utf-8", stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.CalledProcessError):
-        pytest.skip("no main branch here to compare the executive header against")
-    ns = {"__file__": str(SCRIPTS / "build_resume.py"), "__name__": "main_build_resume"}
-    exec(compile(src, "main_build_resume.py", "exec"), ns)
-    return ns["html_str"](ns["parse_resume"](md), template, photo)
-
-
 @browser
 def test_executive_header_keeps_the_contact_column_from_squeezing_the_id(chromium_page, tmp_path):
     photo = tmp_path / "photo.png"
@@ -200,7 +204,10 @@ def test_executive_header_keeps_the_contact_column_from_squeezing_the_id(chromiu
         chromium_page.set_content(br.html_str(br.parse_resume(JUNIOR_MD), "executive", photo_path),
                                   wait_until="load")
         chromium_page.emulate_media(media="print")
-        width = chromium_page.evaluate(ID_WIDTH_JS)
-        chromium_page.set_content(_main_html(JUNIOR_MD, "executive", photo_path), wait_until="load")
-        chromium_page.emulate_media(media="print")
-        assert width == chromium_page.evaluate(ID_WIDTH_JS)
+        chromium_page.evaluate("() => document.fonts.ready")
+        layout = chromium_page.evaluate(HEADER_LAYOUT_JS)
+        assert layout["contactLists"] == 1, layout
+        assert layout["edges"], layout
+        assert max(layout["edges"]) - min(layout["edges"]) <= 1, layout
+        shared_width = layout["idWidth"] + layout["contactWidth"]
+        assert layout["idWidth"] >= shared_width * 0.6, layout
