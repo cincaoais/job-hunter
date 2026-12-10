@@ -13,10 +13,10 @@ entries `Title — Company, City · MM/YYYY – Present` and `-` bullets).
            headers or footers
   --html   presentation copy from assets/templates/<template>.html
   --pdf    that HTML rendered to A4 by headless Chromium (playwright, else
-           cloakbrowser), then a `PDF: N page(s)` line. The PDF is never
-           shrunk; over the length rule, cut content. With no renderer the
-           .html is written instead and a "PDF skipped" line says how to get
-           the PDF
+           an installed Edge, Chrome or Chromium), then a `PDF: N page(s)`
+           line. The PDF is never shrunk; over the length rule, cut content.
+           With no renderer the .html is written instead and a "PDF skipped"
+           line says how to get the PDF
   --json   JSON Resume v1 (portable resume data); a section it cannot place
            is left out and noted on stderr
 
@@ -39,6 +39,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -52,13 +54,14 @@ from _common import optional_import, resolve_input, slugify, use_utf8_output  # 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "assets" / "templates"
 TEMPLATES = ("chicago", "executive", "corporate-sidebar", "accent-band", "creative-sidebar")
 SIDEBAR_TEMPLATES = frozenset({"corporate-sidebar", "creative-sidebar"})
+_NO_BROWSER = "browser (no Chrome, Edge or Chromium found)"
 
 
 def pdf_skipped() -> str:
     py = sys.executable
-    return (f"PDF skipped: no PDF renderer found in {py}; install into that Python: "
-            f"{py} -m pip install playwright && {py} -m playwright install chromium "
-            "(or open the .html and print to PDF)")
+    return (f"PDF skipped: no PDF renderer found in {py}; install Chrome or Edge, or run: "
+            f"{py} -m pip install playwright && {py} -m playwright install chromium, "
+            "or open the .html and print to PDF")
 
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
@@ -749,6 +752,72 @@ def _count_pages(pdf: Path) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
 
 
+def _browser_candidates() -> list[Path]:
+    if sys.platform == "win32":
+        roots = (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"),
+                 os.environ.get("LOCALAPPDATA"))
+        rels = ("Microsoft\\Edge\\Application\\msedge.exe",
+                "Google\\Chrome\\Application\\chrome.exe",
+                "Chromium\\Application\\chrome.exe")
+        return [Path(root) / rel for root in roots if root for rel in rels]
+    if sys.platform == "darwin":
+        apps = (("Google Chrome", "Google Chrome"), ("Microsoft Edge", "Microsoft Edge"),
+                ("Chromium", "Chromium"))
+        return [base / f"{app}.app" / "Contents" / "MacOS" / exe
+                for base in (Path("/Applications"), Path.home() / "Applications")
+                for app, exe in apps]
+    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+             "microsoft-edge")
+    return [Path(found) for name in names if (found := shutil.which(name))]
+
+
+def _find_browser() -> Path | None:
+    preferred = os.environ.get("JH_BROWSER")
+    if preferred:
+        path = Path(preferred)
+        if path.is_file():
+            return path
+        found = shutil.which(preferred)
+        return Path(found) if found else None
+    return next((path for path in _browser_candidates() if path.is_file()), None)
+
+
+def _browser_name(browser: Path) -> str:
+    name = browser.name.lower()
+    if "edge" in name:
+        return "msedge"
+    if "chromium" in name:
+        return "chromium"
+    if "chrome" in name:
+        return "chrome"
+    return browser.name
+
+
+def _print_with_browser(browser: Path, page_url: str, out: Path, fit: dict) -> None:
+    stale = out.read_bytes() if out.is_file() else None
+    out.unlink(missing_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="jh-pdf-") as profile:
+            try:
+                proc = subprocess.run(
+                    [str(browser), "--headless=new", "--disable-gpu", "--no-first-run",
+                     "--no-default-browser-check", "--no-pdf-header-footer",
+                     f"--user-data-dir={profile}", f"--print-to-pdf={out.resolve()}", page_url],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("timed out after 60s") from exc
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            lines = [line for line in (proc.stderr or proc.stdout or "").splitlines() if line.strip()]
+            errors = [line for line in lines if "error" in line.lower()]
+            reason = errors[-1] if errors else (lines[-1] if lines else f"exit {proc.returncode}")
+            raise RuntimeError(re.sub(r"^\[[^\]]*\]\s*", "", reason).strip()[:200])
+    except Exception:
+        if stale is not None:
+            out.write_bytes(stale)
+        raise
+    fit["pages"] = _count_pages(out)
+
+
 def _print_pdf(browser, page_url: str, out: Path, fit: dict) -> None:
     try:
         page = browser.new_page()
@@ -781,17 +850,16 @@ def render_pdf(html_text: str, out: Path, failures: list[str] | None = None,
                 return "playwright"
             except Exception as exc:  # noqa: BLE001 — missing browser build, sandbox, event loop: next backend
                 failures.append(f"playwright ({_failure_reason(exc)})")
-        cloak = optional_import("cloakbrowser")
-        if cloak is not None:
+        browser = _find_browser()
+        if browser is not None:
+            backend = _browser_name(browser)
             try:
-                try:  # no fingerprint spoofing: it can hide installed fonts from the print
-                    browser = cloak.launch(headless=True, stealth_args=False)
-                except TypeError:
-                    browser = cloak.launch(headless=True)
-                _print_pdf(browser, page_url, out, fit)
-                return "cloakbrowser"
+                _print_with_browser(browser, page_url, out, fit)
+                return backend
             except Exception as exc:  # noqa: BLE001
-                failures.append(f"cloakbrowser ({_failure_reason(exc)})")
+                failures.append(f"{backend} ({_failure_reason(exc)})")
+        else:
+            failures.append(_NO_BROWSER)
         return None
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -1065,10 +1133,14 @@ def main(argv=None) -> int:
                          else "its default cache (PLAYWRIGHT_BROWSERS_PATH is unset)")
                 print(pdf_skipped() if reason is None else
                       f"PDF skipped: playwright is installed but Chromium would not launch ({reason}); "
-                      f"it looked in {where}; "
-                      "run: playwright install chromium (or open the .html and print to PDF)")
-                if failures:
-                    print(f"note: installed but failed: {', '.join(failures)}", file=sys.stderr)
+                      f"it looked in {where}; run: playwright install chromium; "
+                      "or install Chrome or Edge, or open the .html and print to PDF")
+                if _NO_BROWSER in failures:
+                    print("note: no Chrome, Edge or Chromium found "
+                          "(JH_BROWSER is unset or points to a missing file)", file=sys.stderr)
+                tried = [f for f in failures if f != _NO_BROWSER]
+                if tried:
+                    print(f"note: installed but failed: {', '.join(tried)}", file=sys.stderr)
         if a.json:
             notes: list[str] = []
             write(".json", json.dumps(json_resume(resume, notes), indent=2, ensure_ascii=False) + "\n")
