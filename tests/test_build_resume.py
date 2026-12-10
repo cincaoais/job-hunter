@@ -50,7 +50,8 @@ def _json(md):
 
 SAMPLE_DOCX_TEXT = """Arif Rahman
 Backend Engineer
-Kuala Lumpur, Malaysia | +60 12-345 6789 | arif.rahman@example.com | https://linkedin.com/in/arif-rahman-example | https://github.com/arif-rahman-example
+Kuala Lumpur, Malaysia | +60 12-345 6789 | arif.rahman@example.com
+linkedin.com/in/arif-rahman-example | github.com/arif-rahman-example
 Summary
 Backend engineer with 4 years building payment and logistics systems in Go and Python. Cut payment webhook failures from 2.1% to 0.4% at Moneta Pay; now aiming at senior backend roles in fintech.
 Experience
@@ -70,7 +71,8 @@ AWS Solutions Architect – Associate — Amazon Web Services\t2024"""
 
 SAMPLE_B_DOCX_TEXT = """Mei Ling Tan
 Data Analyst
-Singapore | +65 9123 4567 | meiling.tan@example.com | linkedin.com/in/meiling-tan-example
+Singapore | +65 9123 4567 | meiling.tan@example.com
+linkedin.com/in/meiling-tan-example
 Summary
 Former secondary-school maths teacher moving into data analysis: eight years turning results data into decisions, now certified in SQL and Power BI.
 Core skills & proof
@@ -197,9 +199,9 @@ class _Links(HTMLParser):
      [("https://x.io/a/design_(v2).md", "design (v2)")]),
     ("[Snake](https://en.wikipedia.org/wiki/Snake_(video_game)).",
      [("https://en.wikipedia.org/wiki/Snake_(video_game)", "Snake")]),
-    ("Demo at https://x.io/demo/, then done", [("https://x.io/demo/", "https://x.io/demo/")]),
-    ("Use <https://example.com/x_y_z> here", [("https://example.com/x_y_z", "https://example.com/x_y_z")]),
-    ("(see https://x.io/a)", [("https://x.io/a", "https://x.io/a")]),
+    ("Demo at https://x.io/demo/, then done", [("https://x.io/demo/", "x.io/demo")]),
+    ("Use <https://example.com/x_y_z> here", [("https://example.com/x_y_z", "example.com/x_y_z")]),
+    ("(see https://x.io/a)", [("https://x.io/a", "x.io/a")]),
 ])
 def test_html_urls_become_whole_links_with_their_label(bullet, links):
     html = br.html_str(br.parse_resume(f"# A B\n## Experience\n### Dev — Acme · 2024\n- {bullet}\n"), "chicago")
@@ -207,10 +209,11 @@ def test_html_urls_become_whole_links_with_their_label(bullet, links):
     assert "&lt;https" not in html
 
 
-def test_html_project_link_shows_its_address_after_the_label():
+def test_html_labelled_link_shows_only_its_label():
     md = "# A B\n## Projects\n### [Parcel Tracker](https://www.github.com/u/parcel-tracker/) — Laravel · 2025\n"
-    assert ('<a href="https://www.github.com/u/parcel-tracker/">Parcel Tracker</a>'
-            '<span class="url"> github.com/u/parcel-tracker</span>') in br.html_str(br.parse_resume(md), "chicago")
+    html = br.html_str(br.parse_resume(md), "chicago")
+    assert '<a href="https://www.github.com/u/parcel-tracker/">Parcel Tracker</a>' in html
+    assert 'class="url"' not in html and 'github.com/u/parcel-tracker</span>' not in html
 
 
 def test_docx_links_are_clickable_and_the_text_stays_plain():
@@ -223,9 +226,9 @@ def test_docx_links_are_clickable_and_the_text_stays_plain():
         "mailto:a@b.co", "https://github.com/ab", "https://github.com/ab/parcel",
         "https://x.io/d_(v2).md", "https://x.io/demo"]
     assert docx_text(data).splitlines() == [
-        "A B", "Dev", "a@b.co | https://github.com/ab", "Projects",
-        "Parcel (https://github.com/ab/parcel) — Laravel\t2025",
-        "- see write-up (https://x.io/d_(v2).md) and https://x.io/demo"]
+        "A B", "Dev", "a@b.co", "github.com/ab", "Projects",
+        "Parcel (github.com/ab/parcel) — Laravel\t2025",
+        "- see write-up (x.io/d_(v2).md) and x.io/demo"]
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -250,7 +253,7 @@ def test_html_keeps_a_short_hyphenated_word_whole_but_lets_an_address_wrap():
         assert out.count('<span class="nb">month-end</span>') == 2
         assert not re.search(r'(?:href="[^"]*|class="url"[^>]*>[^<]*|www\.)<span class="nb"', out)
         assert 'class="nb">my-site' not in out and 'class="nb">my-notes' not in out
-        assert '<a class="url" href="https://my-site.io/e-invoicing-guide">https://my-site.io/e-invoicing-guide</a>' in out
+        assert '<a class="url" href="https://my-site.io/e-invoicing-guide">my-site.io/e-invoicing-guide</a>' in out
         assert '<a href="https://x.io/my-notes">my-notes</a>' in out
 
 
@@ -734,10 +737,12 @@ def test_pdf_text_layer_starts_with_the_name(printed_by_template, template):
 
 @browser
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_pdf_text_layer_carries_the_project_url(printed_by_template, template):
+def test_pdf_text_layer_shows_link_labels_and_short_bare_urls(printed_by_template, template):
     text = "".join(printed_by_template[template].lines).replace(" ", "")   # a long URL wraps at a hyphen
-    assert "github.com/weijie-lim-example/parcel-tracker" in text
-    assert "github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" in text
+    assert "ParcelTracker" in text and "write-up" in text
+    assert "github.com/weijie-lim-example/parcel-tracker" not in text
+    assert "github.com/weijie-lim-example/asm_snake/blob/main/docs/design_(v2).md" not in text
+    assert "github.com/weijie-lim-example/asm_snake" in text
 
 
 def _reading(printed):

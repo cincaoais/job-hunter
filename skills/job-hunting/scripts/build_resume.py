@@ -402,7 +402,10 @@ def _runs(text: str, links: dict[str, str]) -> str:
         elif kind == "italic":
             out.append(_run(t, italic=True))
         elif kind == "link":
-            out.append(_link_run(_run(_link_plain(t, u)), u, links))
+            if t.strip() in (u, _short_url(u)):
+                out.append(_link_run(_run(_short_url(u)), u, links))
+            else:
+                out.append(_link_run(_run(t), u, links) + _run(f" ({_short_url(u)})"))
         else:
             out.append(_run(t))
     return "".join(out)
@@ -444,12 +447,18 @@ def _docx_entry(e: dict, links: dict[str, str]) -> list[str]:
     return out
 
 
-def _contact_runs(items: list[str], links: dict[str, str]) -> str:
-    runs = []
+def _contact_runs(items: list[str], links: dict[str, str]) -> list[str]:
+    plain, urls = [], []
     for item in items:
         kind = _contact_kind(item)
-        runs.append(_link_run(_run(item), f"mailto:{item}" if kind == "email" else item if kind == "url" else "", links))
-    return _run(" | ").join(runs)
+        if kind == "email":
+            plain.append(_link_run(_run(item), f"mailto:{item}", links))
+        elif kind == "url":
+            urls.append(_link_run(_run(_short_url(item)), item, links))
+        else:
+            plain.append(_run(item))
+    rows = [_p(_run(" | ").join(group)) for group in (plain, urls) if group]
+    return rows
 
 
 def _docx_document(resume: dict, links: dict[str, str]) -> str:
@@ -457,7 +466,7 @@ def _docx_document(resume: dict, links: dict[str, str]) -> str:
     if resume["headline"]:
         body.append(_p(_run(_plain(resume["headline"])), style="Subtitle"))
     if resume["contact"]:
-        body.append(_p(_contact_runs(resume["contact"], links)))
+        body.extend(_contact_runs(resume["contact"], links))
     for section in resume["sections"]:
         if section["title"]:
             body.append(_p(_run(_plain(section["title"])), style="Heading1"))
@@ -608,9 +617,9 @@ def _inline_html(text: str) -> str:
             out.append(f"<em>{_text_html(t)}</em>")
         elif kind == "link" and (href := _safe_href(u)):
             if t.strip() in (u, _short_url(u)):
-                out.append(f'<a class="url" href="{_esc(href)}">{_esc(t)}</a>')
+                out.append(f'<a class="url" href="{_esc(href)}">{_esc(_short_url(u))}</a>')
             else:
-                out.append(f'<a href="{_esc(href)}">{_esc(t)}</a><span class="url"> {_esc(_short_url(u))}</span>')
+                out.append(f'<a href="{_esc(href)}">{_esc(t)}</a>')
         else:
             out.append(_text_html(t))
     return "".join(out)
@@ -671,18 +680,19 @@ def _section_html(section: dict) -> str:
 
 
 def _contact_html(items: list[str]) -> str:
-    lis = []
+    plain, urls = [], []
     for item in items:
         kind = _contact_kind(item)
         if kind == "email":
-            lis.append(f'<li class="contact-email"><a href="mailto:{_esc(item)}">{_esc(item)}</a></li>')
+            plain.append(f'<li class="nb contact-email"><a href="mailto:{_esc(item)}">{_esc(item)}</a></li>')
         elif kind == "url":
-            lis.append(f'<li class="contact-url"><a href="{_esc(_full_url(item))}">{_esc(_short_url(item))}</a></li>')
+            urls.append(f'<li class="nb contact-url"><a href="{_esc(_full_url(item))}">{_esc(_short_url(item))}</a></li>')
         elif kind == "phone":
-            lis.append(f'<li class="contact-phone">{_esc(item)}</li>')
+            plain.append(f'<li class="nb contact-phone">{_esc(item)}</li>')
         else:
-            lis.append(f'<li class="contact-location">{_esc(item)}</li>')
-    return f'<ul class="contact">{"".join(lis)}</ul>' if lis else ""
+            plain.append(f'<li class="nb contact-location">{_esc(item)}</li>')
+    rows = [f'<ul class="contact">{"".join(group)}</ul>' for group in (plain, urls) if group]
+    return "".join(rows)
 
 
 _PHOTO_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
